@@ -16,6 +16,19 @@
       "title": "Elapsed",
       "type": "integer"
     },
+    "environment_fingerprint": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Environment Fingerprint"
+    },
     "target_id": {
       "minLength": 1,
       "title": "Target Id",

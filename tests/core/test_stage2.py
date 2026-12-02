@@ -1,6 +1,7 @@
 import json
 import sys
 from pathlib import Path
+import pytest
 
 from fasteranything import doctor
 from fasteranything.cli import main
@@ -40,7 +41,7 @@ def test_profile_command_and_application_service_return_real_analysis(tmp_path, 
     spec = {"project_path": str(project), "entrypoint": "main.py", "targets": ["square"],
             "argv": [sys.executable, "main.py"]}
     monkeypatch.setattr(doctor, "_probe", lambda argv, pattern: None)
-    reply = LocalApplicationService().analyze_project(spec)
+    reply = LocalApplicationService(state_dir=tmp_path / "jobs").analyze_project(spec)
     assert reply["fixture"] is False
     data = reply["data"]
     assert data["project_manifest"]["entrypoint"] == "main.py"
@@ -51,14 +52,15 @@ def test_profile_command_and_application_service_return_real_analysis(tmp_path, 
     assert json.loads(capsys.readouterr().out)["data"]["analysis_key"] == data["analysis_key"]
 
 
-def test_unconfigured_service_does_not_simulate_completed_jobs():
+def test_unknown_job_does_not_create_or_start_an_experiment(tmp_path):
     from fasteranything.core.local import LocalApplicationService
     from fasteranything.core.service import ApplicationService
 
-    service = LocalApplicationService()
+    service = LocalApplicationService(state_dir=tmp_path)
     assert isinstance(service, ApplicationService)
-    reply = service.start_job("missing")
-    assert not reply["fixture"] and reply["data"]["status"] == "NOT_CONFIGURED"
+    with pytest.raises(KeyError, match="unknown job"):
+        service.start_job("missing")
+    assert service.list_jobs()["data"]["jobs"] == []
 
 
 def test_profile_requires_completed_profiler_evidence(tmp_path, monkeypatch, capsys):

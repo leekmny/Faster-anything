@@ -35,6 +35,47 @@
           "minItems": 1,
           "title": "Workload Ids",
           "type": "array"
+        },
+        "workload_roles": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "enum": [
+                  "full_workload",
+                  "function"
+                ],
+                "type": "string"
+              },
+              "propertyNames": {
+                "minLength": 1
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workload Roles"
+        },
+        "workload_weights": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "exclusiveMinimum": 0,
+                "type": "number"
+              },
+              "propertyNames": {
+                "minLength": 1
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workload Weights"
         }
       },
       "required": [
@@ -219,19 +260,71 @@
   },
   "additionalProperties": false,
   "properties": {
+    "experiment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileDigest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "operation": {
       "const": "run",
       "title": "Operation",
       "type": "string"
     },
+    "phase": {
+      "anyOf": [
+        {
+          "enum": [
+            "selection",
+            "final_confirmation"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Phase"
+    },
     "plan": {
       "$ref": "#/$defs/BenchmarkPlan"
+    },
+    "plan_evidence": {
+      "items": {
+        "$ref": "#/$defs/FileDigest"
+      },
+      "title": "Plan Evidence",
+      "type": "array"
     },
     "semantic_contract": {
       "$ref": "#/$defs/SemanticContract"
     },
     "source_manifest": {
       "$ref": "#/$defs/SourceSnapshot"
+    },
+    "target_contracts": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/SemanticContract"
+          },
+          "propertyNames": {
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Contracts"
     }
   },
   "required": [

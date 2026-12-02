@@ -39,16 +39,20 @@ def _sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def bind(original, *, evidence=None, all_fallback=False):
-    path = Path(__file__).resolve().with_name(_BINARY)
-    if evidence is not None and _sha256(path) != _EXPECTED:
-        raise ValueError("candidate binary hash mismatch before import")
+def _load_native(path, applied=False, evidence=None):
     spec = importlib.util.spec_from_file_location(_MODULE, path)
     if spec is None or spec.loader is None:
         raise ImportError("candidate binary is not an extension")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    native = module.invoke
+    return module.invoke, Path(module.__file__).resolve(strict=True)
+
+
+def bind(original, *, evidence=None, all_fallback=False, applied=False):
+    path = Path(__file__).resolve().with_name(_BINARY)
+    if evidence is not None and _sha256(path) != _EXPECTED:
+        raise ValueError("candidate binary hash mismatch before import")
+    native, loaded_path = _load_native(path, applied, evidence)
     signature = inspect.signature(original)
     names = tuple(p["name"] for p in _PARAMETERS)
 
@@ -70,12 +74,13 @@ def bind(original, *, evidence=None, all_fallback=False):
             return native(*values)
         return timed
 
-    loaded_path = Path(module.__file__).resolve(strict=True)
-    if loaded_path != path:
-        raise ValueError("loaded extension path mismatch")
-    loaded = _sha256(loaded_path)
-    if loaded != _EXPECTED:
-        raise ValueError("loaded candidate binary hash mismatch")
+    loaded = None
+    if loaded_path is not None:
+        if loaded_path != path:
+            raise ValueError("loaded extension path mismatch")
+        loaded = _sha256(loaded_path)
+        if loaded != _EXPECTED:
+            raise ValueError("loaded candidate binary hash mismatch")
     evidence.update(loaded_binary_sha256=loaded, target_calls=0, native_calls=0, fallback_calls=0)
 
     @wraps(original)
@@ -85,6 +90,7 @@ def bind(original, *, evidence=None, all_fallback=False):
         if values is None:
             evidence["fallback_calls"] += 1
             return original(*args, **kwargs)
-        evidence["native_calls"] += 1
+        if loaded_path is not None:
+            evidence["native_calls"] += 1
         return native(*values)
     return precheck

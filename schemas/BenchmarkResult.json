@@ -18,6 +18,19 @@
           "title": "Elapsed",
           "type": "integer"
         },
+        "environment_fingerprint": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Environment Fingerprint"
+        },
         "target_id": {
           "minLength": 1,
           "title": "Target Id",
@@ -50,14 +63,127 @@
       ],
       "title": "BenchmarkSample",
       "type": "object"
+    },
+    "TargetMetrics": {
+      "additionalProperties": false,
+      "description": "Statistics reported by the measurement module for one scheduled target.",
+      "properties": {
+        "function_ci95": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Function Ci95"
+        },
+        "function_median_ns": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Function Median Ns"
+        },
+        "sufficient_samples": {
+          "title": "Sufficient Samples",
+          "type": "boolean"
+        },
+        "workload_ci95": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Workload Ci95"
+        },
+        "workload_median_ns": {
+          "exclusiveMinimum": 0,
+          "title": "Workload Median Ns",
+          "type": "number"
+        }
+      },
+      "required": [
+        "workload_median_ns",
+        "sufficient_samples"
+      ],
+      "title": "TargetMetrics",
+      "type": "object"
     }
   },
   "additionalProperties": false,
   "properties": {
+    "environment_fingerprint": {
+      "anyOf": [
+        {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Environment Fingerprint"
+    },
+    "metrics": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TargetMetrics"
+      },
+      "propertyNames": {
+        "minLength": 1
+      },
+      "title": "Metrics",
+      "type": "object"
+    },
     "operation": {
       "const": "run",
       "title": "Operation",
       "type": "string"
+    },
+    "ranking_uncertain": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ranking Uncertain"
     },
     "samples": {
       "items": {

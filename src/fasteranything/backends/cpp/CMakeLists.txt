@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.18)
+project(fasteranything_candidate LANGUAGES CXX)
+find_package(Python 3.12 EXACT REQUIRED COMPONENTS Interpreter Development.Module)
+find_package(nanobind CONFIG REQUIRED)
+nanobind_add_module(FA_MODULE NOMINSIZE binding.cpp kernel.cpp)
+target_compile_features(FA_MODULE PRIVATE cxx_std_17)
+if(MINGW)
+    target_link_options(FA_MODULE PRIVATE -static)
+endif()
+file(WRITE "${CMAKE_BINARY_DIR}/compiler.txt"
+    "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n${CMAKE_CXX_PLATFORM_ID}\n")

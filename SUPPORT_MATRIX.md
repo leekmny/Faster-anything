@@ -2,17 +2,32 @@
 
 기준 호스트는 Windows x64 및 Python 3.12다. 새 셸에서 `uv sync --locked --extra dev` 후 `uv run --locked --extra dev fasteranything doctor`를 실행하면 현재 PATH와 Python 환경에서 확인한 도구 상태가 표시된다.
 
-| 경로 | 필요 조건 | 2단계 지원 범위 |
+| 경로 | 필요 조건 | 3단계 지원 범위 |
 | --- | --- | --- |
-| Core / UI | Python 3.12, uv 또는 pip. UI는 별도 ui extra의 PySide6 필요 | 계약, 로컬 실행기, fixture 서비스. 실제 GUI는 팀원 담당 |
+| Core / UI | Python 3.12, uv 또는 pip. UI는 별도 ui extra의 PySide6 필요 | SQLite 작업 서비스와 프로파일링·최적화·조회·내보내기 CLI. GUI는 팀원 담당 |
 | AI | 공식 Codex CLI, 전용 프로필에 로그인한 ChatGPT 계정 | App Server v2의 계정·모델 조회, 브라우저 로그인, 스레드·턴, 스트리밍과 취소. 빈 프로필에서 생성은 BLOCKED |
 | Rust | rustc, cargo, maturin 1.10.2, 타깃에 맞는 링커 | PyO3 0.27.2와 Cargo.lock으로 release 빌드. Windows x64에서는 MSVC 개발자 셸 또는 MinGW GNU 타깃을 사용 |
-| Go | Go, CGO 활성화, 호환 gcc/MinGW-w64 | c-shared + C ABI 도구 조사. DLL은 후보별 워커 프로세스에서만 사용 |
-| C++ | nanobind, CMake, Ninja와 컴파일러 또는 MSVC cl.exe | 빌드 도구 조사. MSVC는 개발자 셸에서 실행 |
+| Go | Go 1.21 이상, 호환 GCC 또는 MinGW-w64 | c-shared, ctypes C ABI와 Free. DLL은 격리 워커에서 로드하며, 적용한 프로젝트의 Python에도 fasteranything이 필요하다 |
+| C++ | cpp extra의 nanobind·CMake·Ninja, 호환 C++ 컴파일러 | Release 확장 모듈. MSVC는 개발자 셸에서 실행한다 |
 | Zig / Nim / Mojo / Julia | 후속 backend 등록 대상 | UNSUPPORTED |
 | WHOLE_PROJECT | 프로젝트 단위 포팅 | UNSUPPORTED |
 
-doctor의 READY는 현재 셸에서 확인한 도구 상태다. 각 후보의 빌드 결과와 실제 호출 수는 별도로 확인한다. 필수 도구가 없으면 BLOCKED 사유를 남긴다. `optimize`, `inspect`, `export`, `gui`는 NOT_CONFIGURED와 종료 코드 2를 반환한다.
+doctor의 READY는 현재 셸에서 확인한 도구 상태다. 각 후보의 빌드 결과와 실제 호출 수는 별도로 확인한다. 도구가 없는 언어는 BLOCKED와 사유를 남긴다. 팀원 모듈이 없는 상태에서는 `--fixture`로 코어 경로를 시험할 수 있다. 실제 평가에는 static, dynamic, benchmarks 모듈이 모두 필요하다.
+
+## 3단계 실행
+
+아래 PowerShell 예시는 합성 모델이 제공한 Go·C++ 본문을 실제 컴파일러로 빌드한다. 대표 진입점의 결과와 native 호출은 실측한다. 팀 모듈이 반환하는 동작 판정·벤치마크 표본·신뢰구간은 합성 데이터다. `--state-dir`에는 원본 프로젝트 밖의 디렉터리를 지정한다.
+
+```powershell
+uv sync --locked --extra dev --extra rust --extra cpp
+$result = uv run --no-sync fasteranything optimize examples/golden/01_floor_div_trap --target sum_half_floor --language Go --language 'C++' --fixture --state-dir tmp/jobs | ConvertFrom-Json
+uv run --no-sync fasteranything inspect $result.data.job_id --state-dir tmp/jobs
+uv run --no-sync fasteranything export $result.data.job_id --format public --state-dir tmp/jobs
+uv run --no-sync fasteranything export $result.data.job_id --format internal --state-dir tmp/jobs
+uv run --no-sync pytest -q -rs
+```
+
+`--spec workload.json`은 프로파일링 입력과 함께 `languages`, `confirmation_argv`, `policy`를 받는다. 별도의 독립 실행 명령을 등록하거나 팀 모듈이 생성한 독립 계획을 쓸 수 있다. 기본 예산은 언어당 최초 후보 2개, 후보당 수정 3회, 작업당 모델 호출 24회, 벽시계 1,800초다. Codex 공급자로 필수 `token_limit`을 강제할 수 없으면 호출 전에 차단한다. [Go 빌드 모드](https://pkg.go.dev/cmd/go#hdr-Build_modes) · [cgo 포인터 규칙](https://pkg.go.dev/cmd/cgo#hdr-Passing_pointers) · [nanobind CMake 설정](https://nanobind.readthedocs.io/en/latest/building.html)
 
 ## 프로젝트 프로파일링
 

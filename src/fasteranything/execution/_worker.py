@@ -1,5 +1,6 @@
 """Private line protocol; stdout is reserved for progress independent of candidate logs."""
 
+import builtins
 import importlib.util
 import json
 import os
@@ -49,6 +50,8 @@ def _load_module(path: Path) -> ModuleType:
 
 
 def main() -> int:
+    # This process owns every native handle until it exits. Children have a different PID.
+    setattr(builtins, "_fasteranything_worker_pid", os.getpid())
     channel = os.fdopen(os.dup(1), "wb", buffering=0)
     os.dup2(2, 1)
     contracts = Path(__file__).resolve().parents[1] / "contracts"

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -35,6 +36,9 @@ class ProfilerAdapter(Protocol):
 
 
 class CProfileAdapter:
+    def __init__(self, execution_factory: Callable[[Path], LocalExecutionService] = LocalExecutionService):
+        self.execution_factory = execution_factory
+
     def profile(self, workload: ProfileWorkload) -> dict[str, Any]:
         spec, command = workload.spec, workload.command
         config_path = workload.control / "profile-input.json"
@@ -55,7 +59,7 @@ class CProfileAdapter:
             ),
             encoding="utf-8",
         )
-        run = LocalExecutionService(workload.root).run_process(
+        run = self.execution_factory(workload.root).run_process(
             ExecutionRequest(
                 argv=[
                     command.interpreter,

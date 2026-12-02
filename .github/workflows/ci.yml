@@ -1,4 +1,4 @@
-name: Contracts and Rust smoke
+name: Contracts and native backends
 on: [push, pull_request]
 permissions:
   contents: read
@@ -21,7 +21,7 @@ jobs:
       - run: uv run --locked --extra dev mypy
       - run: uv run --locked --extra dev python scripts/generate_schemas.py --check
       - run: uv run --locked --extra dev fasteranything selftest
-      - name: Test and call the golden release extensions
+      - name: Test the core and isolated release backends
         shell: pwsh
         run: |
           if ($IsWindows) {
@@ -31,6 +31,6 @@ jobs:
             & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
             Get-Command cl.exe, link.exe | Select-Object Name, Source
           }
-          uv run --locked --extra dev --extra rust pytest -q -rs
+          uv run --locked --extra dev --extra rust --extra cpp pytest -q -rs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv run --locked --extra dev --extra rust python scripts/stage2_smoke.py --provider fixture --workspace "$env:RUNNER_TEMP/fa-stage2"

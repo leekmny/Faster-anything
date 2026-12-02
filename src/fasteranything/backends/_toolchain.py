@@ -27,7 +27,8 @@ class RustTools:
     def capability(self) -> BackendCapability:
         status = "BLOCKED" if self.reasons else "READY"
         return BackendCapability("Rust", status, tuple(self.reasons),
-                                 {"HYBRID_FUNCTION": status, "WHOLE_PROJECT": "UNSUPPORTED"})
+                                 {"HYBRID_FUNCTION": status, "WHOLE_PROJECT": "UNSUPPORTED"},
+                                 dict(self.versions))
 
 
 def probe(workspace: Path, execution: ExecutionService, python: str) -> RustTools:

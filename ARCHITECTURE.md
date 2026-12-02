@@ -2,7 +2,7 @@
 
 GitHub 프로젝트 이름은 `Faster-anything`이다. Python에서는 `import fasteranything`으로 패키지를 불러오고 `fasteranything` 명령으로 CLI를 실행한다. 팀원의 첫 설정과 브랜치 생성 절차는 [인계 문서](TEAM_HANDOFF.md)에 있다.
 
-CLI와 UI는 `core.service.ApplicationService`를 통해 작업을 요청한다. `core.local.LocalApplicationService`는 프로젝트 분석과 Codex 연결 상태·로그인을 제공한다. 모델 없이도 분석할 수 있다. UI 개발용 `FixtureApplicationService`는 모든 응답에 `fixture=True`를 표시한다.
+CLI와 UI는 `core.service.ApplicationService`를 통해 작업을 요청한다. `core.local.LocalApplicationService`는 프로젝트 분석, Codex 연결, 후보 생성·검증, 저장과 적용을 맡는다. 모델 없이도 프로파일링할 수 있다. UI 개발용 `FixtureApplicationService`는 모든 응답에 `fixture=True`를 표시한다.
 
 ## 2단계 실행 경로
 
@@ -15,7 +15,11 @@ CLI와 UI는 `core.service.ApplicationService`를 통해 작업을 요청한다.
 
 로컬 실행기는 프로세스 한 번 실행하기와 격리된 Python 워커에서 함수 배치 실행하기를 제공한다. 함수 측정 시간은 워커 내부에서 잰다. 빌드·AI 작업과 측정이 겹치지 않도록 공통 슬롯을 사용한다. 이 실행기는 신뢰할 수 있는 코드의 실행 수명과 작업 경로를 관리한다. 호스트 파일시스템 및 네트워크 접근의 보안 격리는 제공하지 않는다.
 
-## 후속 코어 판정 기준
+## 3단계 실행과 판정
+
+`optimize`와 `start_job`은 프로파일링 결과에서 병목 함수를 고른다. 인터랙티브 호출인 `analyze_project`는 작업을 `AWAITING_SELECTION`에 두고, `confirm_job_plan`에서 함수·언어·예산을 확정한다. 각 후보는 선택한 함수 하나를 바꾸며, 후보 간 비교에는 같은 Python 프로그램 전체를 사용한다.
+
+코어는 사용 가능한 언어에 먼저 한 번씩 생성 기회를 준다. 후보 소스 해시나 공개 오류가 반복되면 해당 수정 경로를 끝낸다. 각 시도의 빌드와 워커 호출을 기록한 뒤 정적 검사, 위임한 동작 검사와 대표 진입점 검사를 대조한다. 선택용 벤치마크에서 전체 workload 중앙값이 가장 낮은 후보를 동결한다. 동률이면 후보 ID 순으로 정한다. 동결 뒤에는 같은 후보와 원본만 독립 동작·성능 검사를 받는다.
 
 HYBRID_FUNCTION은 함수 차등 검증, 실제 native 호출, 변환·FFI를 포함한 전체 workload 측정을 요구한다. WHOLE_PROJECT는 별도 확장 범위이며 현재 UNSUPPORTED다. 비교 대상, workload 가중치·정규화·동률 규칙은 측정 전에 고정한다. 대표 workload의 원본 중앙값을 후보 중앙값으로 나눈 speedup과 대응 블록의 95% 신뢰구간을 사용한다. 기본 임계값 T는 1.10이다.
 
@@ -29,4 +33,6 @@ HYBRID_FUNCTION은 함수 차등 검증, 실제 native 호출, 변환·FFI를 �
 | 빌드·정적·동적 검증에서 모든 후보 탈락 | NO_VALID_CANDIDATE |
 | 필수 모듈·인증·도구 부족으로 평가 불가 | BLOCKED. 실행 가능한 다른 언어는 계속 진행 |
 
-fixture, skip, 미설치 결과는 측정 근거에서 제외한다. 함수 단독 개선은 별도 기록한다. 저장·적용·원복과 Windows 패키징은 후속 단계 범위다.
+fixture로 얻은 구간은 `simulated_outcome`으로 열람할 수 있다. 실제 성능 결과는 `INCONCLUSIVE`로 남긴다. 함수 단독 개선과 후보 순위의 불확실성도 따로 기록한다.
+
+SQLite는 작업 상태, 순번을 부여한 이벤트, 시도·검사·판정 기록을 보존한다. 재시작하면 실행 주인이 사라진 작업은 `INTERRUPTED`가 된다. `resume_job`으로 체크포인트에서 이어 가며 `clone_job`은 새 ID와 예산을 갖는 독립 실험을 만든다. `apply_candidate`는 실측으로 개선을 확인한 후보의 원본 해시를 다시 확인하고 백업한 뒤 적용한다. 이후 사용자가 파일을 고치면 `rollback_candidate`는 충돌을 반환한다. 공개 JSON과 내부 증거 ZIP은 내보내기 직전에 해시 연결을 다시 검사한다.

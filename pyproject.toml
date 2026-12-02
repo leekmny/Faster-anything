@@ -11,6 +11,7 @@ dependencies = ["pydantic>=2.11,<3"]
 
 [project.optional-dependencies]
 rust = ["maturin==1.10.2"]
+cpp = ["nanobind==2.9.2", "cmake==3.31.10", "ninja==1.13.0"]
 ui = ["PySide6>=6.8,<7"]
 static = []
 dynamic = ["hypothesis>=6.120,<7"]

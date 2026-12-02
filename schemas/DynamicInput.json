@@ -49,7 +49,11 @@
           "type": "string"
         },
         "target_language": {
-          "const": "Rust",
+          "enum": [
+            "Rust",
+            "Go",
+            "C++"
+          ],
           "title": "Target Language",
           "type": "string"
         },
@@ -326,6 +330,17 @@
     "artifact": {
       "$ref": "#/$defs/CandidateArtifact"
     },
+    "experiment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileDigest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "obligation_ids": {
       "items": {
         "minLength": 1,
@@ -347,6 +362,13 @@
       ],
       "title": "Phase",
       "type": "string"
+    },
+    "plan_evidence": {
+      "items": {
+        "$ref": "#/$defs/FileDigest"
+      },
+      "title": "Plan Evidence",
+      "type": "array"
     },
     "semantic_contract": {
       "$ref": "#/$defs/SemanticContract"

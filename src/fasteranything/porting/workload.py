@@ -22,10 +22,12 @@ class CallEvidence:
     fallback_calls: int = 0
     loaded_binary_sha256: str | None = None
     reason: str | None = None
+    binding_init_ns: int | None = None
 
 
 def read_evidence(directory: Path, expected_hash: str) -> CallEvidence:
     target = native = fallback = 0
+    init_times: list[int] = []
     observed = None
     for path in sorted(directory.glob("*.json")):
         try:
@@ -34,6 +36,11 @@ def read_evidence(directory: Path, expected_hash: str) -> CallEvidence:
             if any(type(n) is not int or n < 0 for n in (calls, hits, misses)) or calls != hits + misses:
                 return CallEvidence(reason="INVALID_COUNTS")
             digest = row["loaded_binary_sha256"]
+            if "binding_init_ns" in row:
+                value = row["binding_init_ns"]
+                if type(value) is not int or value < 0:
+                    return CallEvidence(reason="INVALID_RECEIPT")
+                init_times.append(value)
             if (hits or digest is not None) and digest != expected_hash:
                 return CallEvidence(reason="BINARY_HASH_MISMATCH")
         except (ValueError, TypeError, KeyError, OSError):
@@ -43,18 +50,19 @@ def read_evidence(directory: Path, expected_hash: str) -> CallEvidence:
         fallback += misses
         if digest:
             observed = digest
-    return CallEvidence(target, native, fallback, observed, None if native else "NO_NATIVE_CALLS")
+    return CallEvidence(target, native, fallback, observed, None if native else "NO_NATIVE_CALLS",
+                        sum(init_times) if init_times else None)
 
 
-def _bind_in_copy(module: Path, target: str, wrapper: Path, receipts: Path | None,
-                  all_fallback: bool) -> None:
+def bind_in_copy(module: Path, target: str, wrapper: Path, receipts: Path | None = None,
+                 all_fallback: bool = False, *, go_worker: bool = False) -> None:
     raw = module.read_bytes()
     encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
     source = raw.decode(encoding)
     definitions = [node for node in ast.parse(source).body
                    if isinstance(node, ast.FunctionDef) and node.name == target]
     if len(definitions) != 1 or definitions[0].decorator_list or not definitions[0].end_lineno:
-        raise ValueError("the Rust workload requires one undecorated, top-level target")
+        raise ValueError("the native workload requires one undecorated, top-level target")
     # Insert before any caller (including the module's __main__ block). Use relative
     # paths so the artifact set and its copied entrypoint can move together.
     wrapper_path = Path(os.path.relpath(wrapper, module.parent)).as_posix()
@@ -68,9 +76,11 @@ def _bind_in_copy(module: Path, target: str, wrapper: Path, receipts: Path | Non
         "    here = Path(__file__).resolve().parent",
         f"    bind = run_path(str(here / {wrapper_path!r}))['bind']",
     ]
+    options = ", applied=True" if go_worker else ""
     if receipts is None:
-        lines.append("    return bind(original)")
+        lines.append(f"    return bind(original{options})")
     else:
+        lines[-1:-1] = ["    from time import perf_counter_ns", "    started = perf_counter_ns()"]
         location = Path(os.path.relpath(receipts, module.parent)).as_posix()
         lines.extend([
             "    import atexit, json, uuid",
@@ -79,7 +89,9 @@ def _bind_in_copy(module: Path, target: str, wrapper: Path, receipts: Path | Non
             "    def record():",
             "        receipt.write_text(json.dumps(calls), encoding='utf-8')",
             "    atexit.register(record)",
-            f"    return bind(original, evidence=calls, all_fallback={all_fallback!r})",
+            f"    bound = bind(original, evidence=calls, all_fallback={all_fallback!r}{options})",
+            "    calls['binding_init_ns'] = perf_counter_ns() - started",
+            "    return bound",
         ])
     cells = source.splitlines(keepends=True)
     cells.insert(definitions[0].end_lineno, "\n" + "\n".join(lines) +
@@ -102,7 +114,7 @@ class Workload:
         return self.workspace / "receipts" / tree.parent.name
 
     def copy(self, name: str, *, wrapper: Path | None = None, record: bool = False,
-             all_fallback: bool = False) -> Path:
+             all_fallback: bool = False, go_worker: bool = False) -> Path:
         check_relative(name)
         if "/" in name or (all_fallback and not record):
             raise ValueError("invalid workload run")
@@ -117,14 +129,15 @@ class Workload:
             receipts = self.receipt_dir(tree) if record else None
             if receipts:
                 receipts.mkdir(parents=True, exist_ok=False)
-            _bind_in_copy(resolve_file(tree, self.source_file), self.target,
-                          wrapper.resolve(strict=True), receipts, all_fallback)
+            bind_in_copy(resolve_file(tree, self.source_file), self.target,
+                         wrapper.resolve(strict=True), receipts, all_fallback, go_worker=go_worker)
         return tree
 
     def evidence(self, tree: Path, expected_hash: str) -> CallEvidence:
         return read_evidence(self.receipt_dir(tree), expected_hash)
 
-    def run(self, execution: ExecutionService, tree: Path, *, capture_files: bool = False) -> ExecutionResult:
+    def run(self, execution: ExecutionService, tree: Path, *, capture_files: bool = False,
+            delegates_execution: bool = False) -> ExecutionResult:
         argv = relocate_argv(self.manifest.argv, self.manifest.absolute_argv_indices,
                              tree, self.manifest.cwd)
         if self.manifest.interpreter:
@@ -135,6 +148,7 @@ class Workload:
         before = file_manifest(tree) if capture_files else None
         result = execution.run_process(ExecutionRequest(
             argv=argv, cwd=cwd, env=self.env, stdin=self.stdin, timeout_ms=self.timeout_ms,
+            delegates_execution=delegates_execution,
         ))
         if capture_files:
             result.before_manifest = before

@@ -172,16 +172,61 @@
   },
   "additionalProperties": false,
   "properties": {
+    "experiment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileDigest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "operation": {
       "const": "prepare",
       "title": "Operation",
       "type": "string"
+    },
+    "phase": {
+      "anyOf": [
+        {
+          "enum": [
+            "selection",
+            "final_confirmation"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Phase"
     },
     "semantic_contract": {
       "$ref": "#/$defs/SemanticContract"
     },
     "source_manifest": {
       "$ref": "#/$defs/SourceSnapshot"
+    },
+    "target_contracts": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/SemanticContract"
+          },
+          "propertyNames": {
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Contracts"
     }
   },
   "required": [

@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "artifact_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Artifact Sha256",
+      "type": "string"
+    },
+    "method": {
+      "minLength": 1,
+      "title": "Method",
+      "type": "string"
+    },
+    "source_manifest_sha256": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Source Manifest Sha256",
+      "type": "string"
+    },
+    "structural_similarity": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Structural Similarity",
+      "type": "number"
+    }
+  },
+  "required": [
+    "artifact_sha256",
+    "source_manifest_sha256",
+    "method",
+    "structural_similarity"
+  ],
+  "title": "SimilarityEvidence",
+  "type": "object"
+}

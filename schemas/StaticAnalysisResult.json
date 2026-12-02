@@ -1,5 +1,25 @@
 {
   "$defs": {
+    "FileDigest": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "title": "FileDigest",
+      "type": "object"
+    },
     "Obligation": {
       "additionalProperties": false,
       "properties": {
@@ -46,6 +66,31 @@
     "required_checks_complete": {
       "title": "Required Checks Complete",
       "type": "boolean"
+    },
+    "similarity_evidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileDigest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "structural_similarity": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Structural Similarity"
     }
   },
   "required": [

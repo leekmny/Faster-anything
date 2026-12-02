@@ -49,7 +49,11 @@
           "type": "string"
         },
         "target_language": {
-          "const": "Rust",
+          "enum": [
+            "Rust",
+            "Go",
+            "C++"
+          ],
           "title": "Target Language",
           "type": "string"
         },

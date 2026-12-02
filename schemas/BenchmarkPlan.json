@@ -33,6 +33,47 @@
       "minItems": 1,
       "title": "Workload Ids",
       "type": "array"
+    },
+    "workload_roles": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "enum": [
+              "full_workload",
+              "function"
+            ],
+            "type": "string"
+          },
+          "propertyNames": {
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Workload Roles"
+    },
+    "workload_weights": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          "propertyNames": {
+            "minLength": 1
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Workload Weights"
     }
   },
   "required": [

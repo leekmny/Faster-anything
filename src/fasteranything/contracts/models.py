@@ -100,6 +100,11 @@ class ProjectManifest(Contract):
     selected_targets: list[str] = Field(default_factory=list)
     retained_python: list[str] = Field(default_factory=list)
 
+    def staged_snapshot(self, prefix: str) -> SourceSnapshot:
+        entries = sorted([*self.snapshot.files, *self.resources], key=lambda f: f.path)
+        return SourceSnapshot(files=[FileDigest(path=f"{prefix}/{f.path}", sha256=f.sha256)
+                                     for f in entries])
+
 
 class SemanticContract(Contract):
     contract_id: Identifier
@@ -161,7 +166,7 @@ class CoverageResult(Contract):
 class BuildProvenance(Contract):
     source: FileDigest
     target: Identifier
-    target_language: Literal["Rust"]
+    target_language: Literal["Rust", "Go", "C++"]
     model: Identifier
     prompt_version: Identifier
     fixture: StrictBool
@@ -205,11 +210,29 @@ class Obligation(Contract):
     description: Identifier
 
 
+Similarity = Annotated[StrictFloat, Field(ge=0, le=1)]
+
+
+class SimilarityEvidence(Contract):
+    artifact_sha256: SHA256
+    source_manifest_sha256: SHA256
+    method: Identifier
+    structural_similarity: Similarity
+
+
 class StaticAnalysisResult(Contract):
     artifact_sha256: SHA256
     required_checks_complete: StrictBool
     blocking_diagnostics: list[str]
     obligations: list[Obligation]
+    structural_similarity: Similarity | None = None
+    similarity_evidence: FileDigest | None = None
+
+    @model_validator(mode="after")
+    def require_similarity_evidence(self) -> Self:
+        if (self.structural_similarity is None) != (self.similarity_evidence is None):
+            raise ValueError("a structural similarity claim needs measured evidence")
+        return self
 
 
 class ObligationResult(Contract):
@@ -254,12 +277,31 @@ class BenchmarkPlan(Contract):
     workload_ids: Annotated[list[Identifier], Field(min_length=1)]
     block_ids: Annotated[list[Identifier], Field(min_length=1)]
     unit: Literal["ns"]
+    workload_roles: dict[Identifier, Literal["full_workload", "function"]] | None = None
+    workload_weights: dict[Identifier, Annotated[StrictFloat, Field(gt=0)]] | None = None
+
+    @model_serializer(mode="wrap")
+    def _wire(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        for field in ("workload_roles", "workload_weights"):
+            if field not in self.model_fields_set:
+                data.pop(field, None)
+        return data
 
     @model_validator(mode="after")
     def unique_dimensions(self) -> Self:
         for values in (self.workload_ids, self.block_ids):
             if len(set(values)) != len(values):
                 raise ValueError("duplicate plan dimension")
+        if self.workload_roles is not None:
+            full = {k for k, role in self.workload_roles.items() if role == "full_workload"}
+            if set(self.workload_roles) != set(self.workload_ids) or not full:
+                raise ValueError("plan must classify every workload and measure a full workload")
+            if self.workload_weights is not None or len(full) > 1:
+                if set(self.workload_weights or {}) != full:
+                    raise ValueError("weights must cover every full workload")
+        elif self.workload_weights is not None:
+            raise ValueError("weights require workload roles")
         return self
 
 
@@ -271,11 +313,32 @@ class BenchmarkSample(Contract):
     block_id: Identifier
     unit: Literal["ns"]
     elapsed: Positive
+    environment_fingerprint: SHA256 | None = None
+
+
+class TargetMetrics(Contract):
+    """Statistics reported by the measurement module for one scheduled target."""
+
+    workload_median_ns: Annotated[StrictFloat, Field(gt=0)]
+    function_median_ns: Annotated[StrictFloat, Field(gt=0)] | None = None
+    workload_ci95: tuple[StrictFloat, StrictFloat] | None = None
+    function_ci95: tuple[StrictFloat, StrictFloat] | None = None
+    sufficient_samples: StrictBool
+
+    @model_validator(mode="after")
+    def ordered_intervals(self) -> Self:
+        for interval in (self.workload_ci95, self.function_ci95):
+            if interval is not None and not (0 < interval[0] <= interval[1]):
+                raise ValueError("invalid speedup interval")
+        return self
 
 
 class BenchmarkResult(Contract):
     operation: Literal["run"]
     samples: list[BenchmarkSample]
+    environment_fingerprint: SHA256 | None = None
+    metrics: dict[Identifier, TargetMetrics] = Field(default_factory=dict)
+    ranking_uncertain: StrictBool | None = None
 
 
 class ComparisonSummary(Contract):

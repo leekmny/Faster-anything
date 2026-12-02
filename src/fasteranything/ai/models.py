@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from threading import Event
-from typing import Protocol
+from typing import Any, Literal, Protocol
 import webbrowser
 
 PROMPT_VERSION = "1.2.0-rust-body.1"
@@ -60,6 +60,8 @@ class CandidateRequest:
     python_source: str
     rust_signature: str
     semantic_contract: str = ""
+    language: Literal["Rust", "Go", "C++"] = "Rust"
+    public_feedback: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,11 @@ class GeneratedCandidate:
     model: str
     prompt_version: str
     fixture: bool
+    tokens_used: int | None = None
+
+    @property
+    def body(self) -> str:
+        return self.rust_body  # Preserve the Stage 2 constructor and field.
 
 
 class ModelProvider(Protocol):

@@ -48,3 +48,24 @@ def test_doctor_requires_app_server_help_and_positive_login(
     assert "test-secret" not in report
     for target in ("Zig", "Nim", "Mojo", "Julia", "WHOLE_PROJECT"):
         assert [target, "UNSUPPORTED"] in lines
+
+
+@pytest.mark.parametrize(("banner", "expected"), [("TDM-GCC 9.2.0", "BLOCKED"), ("UCRT 16.2.0", "READY")])
+def test_windows_native_toolchain_reports_the_selected_runtime(monkeypatch, banner, expected):
+    from fasteranything.backends.native_tools import NANOBIND
+
+    tools = {"go": "go1.27.4", "gcc": "16.2.0", "g++": banner.split()[-1],
+             "cmake": "3.31.10", "ninja": "1.13.0"}
+    def probe(argv, pattern):
+        if "tdm64" in pattern:
+            return "tdm64-1) 9.2.0" if "TDM" in banner else None
+        return tools.get(argv[0])
+    monkeypatch.setattr(doctor, "_probe", probe)
+    monkeypatch.setattr(doctor.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(doctor, "os", type("Win", (), {"name": "nt"}))
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda name: name == "nanobind")
+    monkeypatch.setattr(doctor.importlib.metadata, "version", lambda name: NANOBIND)
+    tools_seen, capabilities = doctor.inspect_tools(include_provider=False)
+    assert tools_seen["nanobind"] == NANOBIND
+    assert capabilities["Go tools (Windows)"] == "READY"
+    assert capabilities["C++ tools (Windows)"] == expected

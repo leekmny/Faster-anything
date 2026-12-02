@@ -42,7 +42,10 @@ _ENVIRONMENT = frozenset(
 )
 # Build tools may need an explicit, isolated cache or toolchain. Do not inherit
 # these variables in workloads or workers that did not request them.
-_BUILD_ENVIRONMENT = {"CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "RUSTC", "CARGO_TARGET_DIR"}
+_BUILD_ENVIRONMENT = {
+    "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "RUSTC", "CARGO_TARGET_DIR",
+    "GOCACHE", "GOPATH", "CGO_ENABLED", "CC", "GOENV", "GOTOOLCHAIN", "GOPROXY", "GOWORK",
+}
 
 
 def effective_environment(overrides: dict[str, str]) -> dict[str, str]:
@@ -226,6 +229,10 @@ class LocalExecutionService:
         with self._mutex:
             self._cancelled.add(token)
 
+    def is_cancelled(self, token: str | None) -> bool:
+        with self._mutex:
+            return token is not None and token in self._cancelled
+
     def get_capabilities(self) -> dict[str, str | bool]:
         return {
             "process_tree": "windows-job-object" if os.name == "nt" else "posix-process-group",
@@ -250,9 +257,8 @@ class LocalExecutionService:
         allowed = effective_environment(request.env)
 
         def check() -> None:
-            with self._mutex:
-                if request.cancel_token is not None and request.cancel_token in self._cancelled:
-                    raise _Stopped("CANCELLED")
+            if self.is_cancelled(request.cancel_token):
+                raise _Stopped("CANCELLED")
             if monotonic() >= deadline:
                 raise _Stopped("TIMEOUT")
 

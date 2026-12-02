@@ -7,10 +7,17 @@ import pytest
 from fasteranything.cli import main
 
 
-@pytest.mark.parametrize("name", ["optimize", "inspect", "export", "gui"])
-def test_reserved_commands(name, capsys):
-    assert main([name]) == 2
+def test_reserved_gui(capsys):
+    assert main(["gui"]) == 2
     assert "NOT_CONFIGURED" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["optimize", "inspect", "export"])
+def test_job_commands_require_an_input(name, capsys):
+    with pytest.raises(SystemExit) as missing:
+        main([name])
+    assert missing.value.code == 2
+    assert "required" in capsys.readouterr().err
 
 
 def test_module_entrypoint():
@@ -23,7 +30,7 @@ def test_module_entrypoint():
 @pytest.mark.parametrize(("command", "expected", "marker"), [
     ("selftest", 0, b"SELFTEST OK"),
     ("doctor", 0, b"Core tools"),
-    ("optimize", 2, b"NOT_CONFIGURED"),
+    ("optimize", 2, b"required"),
 ])
 def test_redirected_windows_output(command, expected, marker, tmp_path):
     isolated = tmp_path / "codex"

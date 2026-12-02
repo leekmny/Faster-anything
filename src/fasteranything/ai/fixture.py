@@ -1,9 +1,9 @@
-"""Explicit, offline implementations for the two Stage 2 golden workloads."""
+"""Offline golden candidates. Generation consumes no model calls or tokens on a provider."""
 
 from collections.abc import Callable
 from threading import Event
 
-from .models import PROMPT_VERSION, CandidateRequest, GeneratedCandidate, ProviderError
+from .models import CandidateRequest, GeneratedCandidate, ProviderError
 
 
 class FixtureModelProvider:
@@ -19,6 +19,30 @@ for _ in 0..rounds {
 }
 i64::from(value)""",
     }
+    _go = {
+        "sum_half_floor": """var total int64
+for _, x := range xs {
+    q := x / 2
+    if x < 0 && x % 2 != 0 { q-- }
+    total += q
+}
+return total""",
+        "checksum": """value := uint32(2166136261)
+for i := int64(0); i < rounds; i++ {
+    for _, b := range data { value = (value ^ uint32(b)) * 16777619 }
+}
+return int64(value)""",
+    }
+    _cpp = {
+        "sum_half_floor": """std::int64_t total = 0;
+for (auto x : xs) { total += x / 2 - (x < 0 && x % 2 != 0); }
+return total;""",
+        "checksum": """std::uint32_t value = 2166136261u;
+for (std::int64_t i = 0; i < rounds; ++i) {
+    for (auto b : data) { value = (value ^ b) * 16777619u; }
+}
+return value;""",
+    }
 
     def generate(
         self, request: CandidateRequest, *, model: str | None = None, cancel: Event | None = None,
@@ -28,9 +52,11 @@ i64::from(value)""",
             raise ProviderError("cancelled")
         if model not in (None, self.model):
             raise ProviderError("model_unavailable")
-        if request.target not in self._bodies:
+        bodies = {"Rust": self._bodies, "Go": self._go, "C++": self._cpp}[request.language]
+        if request.target not in bodies:
             raise ProviderError("fixture_unavailable")
-        body = self._bodies[request.target]
+        body = bodies[request.target]
         if on_delta is not None:
             on_delta(body)
-        return GeneratedCandidate(body, self.model, PROMPT_VERSION, fixture=True)
+        label = self.model if request.language == "Rust" else f"fixture-golden-{request.language}"
+        return GeneratedCandidate(body, label, "1.2.0-fixture.3", fixture=True, tokens_used=0)

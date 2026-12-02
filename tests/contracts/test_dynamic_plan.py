@@ -12,6 +12,7 @@ from fasteranything.contracts.canonical import (
 )
 from fasteranything.contracts.envelopes import validate_request, validate_response
 from fasteranything.contracts.models import SemanticContract
+from fasteranything.contracts.transitions import validate_dynamic_prepare_to_run
 
 
 CORPUS = Path(__file__).resolve().parents[2] / "fixtures" / "contracts"
@@ -72,6 +73,33 @@ def test_prepare_result_and_run_request_verify_contents_against_plan_digest():
     run["payload"]["test_plan"]["scenarios"].append("another-case")
     with pytest.raises(IntegrityError):
         validate_request("dynamic", signed(run))
+
+
+@pytest.mark.parametrize("changed", ["plan", "obligations", "artifact", "phase"])
+def test_resigned_run_must_match_the_saved_prepare_exchange(changed):
+    prepare = fixture("dynamic.prepare.request")
+    prepared = fixture("dynamic.prepare.response")
+    run = fixture("dynamic.request")
+    with pytest.raises(ValueError, match="fixture"):
+        validate_dynamic_prepare_to_run(prepare, prepared, run)
+    bound = validate_dynamic_prepare_to_run(prepare, prepared, run, allow_fixture=True)
+    assert bound.test_plan_sha256 == prepared["payload"]["test_plan_sha256"]
+
+    payload = run["payload"]
+    if changed == "plan":
+        payload["test_plan"]["scenarios"].append("unapproved-case")
+        run["test_plan_sha256"] = compute_request_sha256(payload["test_plan"])
+    elif changed == "obligations":
+        payload["obligation_ids"].append("unapproved-obligation")
+    elif changed == "artifact":
+        payload["artifact"]["binary"]["sha256"] = "0" * 64
+    else:
+        payload["phase"] = (
+            "public_repair" if payload["phase"] == "final_confirmation" else "final_confirmation"
+        )
+    validate_request("dynamic", signed(run))
+    with pytest.raises(IntegrityError):
+        validate_dynamic_prepare_to_run(prepare, prepared, run, allow_fixture=True)
 
 
 def test_caller_can_supply_a_fixed_plan_without_prepare():

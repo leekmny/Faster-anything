@@ -1,0 +1,10 @@
+#include <nanobind/nanobind.h>
+#include <nanobind/stl/vector.h>
+#include "kernel.hpp"
+
+namespace nb = nanobind;
+NB_MODULE(FA_MODULE, m) {
+    m.def("invoke", [](FA_PARAMS) {
+        FA_CALL
+    });
+}

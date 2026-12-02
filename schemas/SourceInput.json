@@ -172,6 +172,17 @@
   },
   "additionalProperties": false,
   "properties": {
+    "experiment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileDigest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "semantic_contract": {
       "$ref": "#/$defs/SemanticContract"
     },

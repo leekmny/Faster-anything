@@ -4,12 +4,22 @@ from typing import cast
 
 from .canonical import IntegrityError
 from .envelopes import (
-    PreparedPlan, PreparedTestPlan, RequestEnvelope, validate_request, validate_response,
+    PreparedPlan, PreparedTestPlan, RequestEnvelope, ResponseEnvelope, validate_request, validate_response,
 )
 from .models import BenchmarkStatus, CheckStatus, StaticAnalysisResult
 
 
+def _bind_plan_files(response: ResponseEnvelope, following: RequestEnvelope) -> None:
+    published = [f.model_dump(mode="json") for f in response.artifacts]
+    if following.payload.get("plan_evidence", []) != published:
+        raise IntegrityError("run must preserve all prepared plan evidence")
+
+
 def _require_same_context(previous: RequestEnvelope, following: RequestEnvelope) -> None:
+    if previous.request_id == following.request_id:
+        raise IntegrityError("each module call requires a fresh request ID")
+    if previous.payload.get("experiment") != following.payload.get("experiment"):
+        raise IntegrityError("experiment changed between module calls")
     for field in (
         "job_id", "optimization_mode", "requested_scope", "source_manifest_sha256",
         "semantic_contract_sha256", "candidate_id", "target_set_sha256",
@@ -39,7 +49,7 @@ def validate_static_to_dynamic(
     if previous.payload["artifact"] != following.payload["artifact"]:
         raise IntegrityError("changed candidate artifact between static and dynamic")
     delegated = cast(list[str], following.payload["obligation_ids"])
-    if set(delegated) != {item.obligation_id for item in result.obligations}:
+    if delegated != [item.obligation_id for item in result.obligations]:
         raise IntegrityError("changed delegated obligations between static and dynamic")
     return following
 
@@ -61,8 +71,12 @@ def validate_prepare_to_run(
     _require_same_context(previous, following)
     if following.payload["operation"] != "run":
         raise ValueError("expected a benchmark run")
+    for field in ("phase", "target_contracts"):
+        if previous.payload.get(field) != following.payload.get(field):
+            raise IntegrityError(f"changed benchmark context: {field}")
     if following.benchmark_plan_sha256 != prepared.benchmark_plan_sha256:
         raise IntegrityError("run must use the previously prepared benchmark plan")
+    _bind_plan_files(response, following)
     return following
 
 
@@ -85,11 +99,12 @@ def validate_dynamic_prepare_to_run(
         raise ValueError("expected a dynamic run")
     if following.test_plan_sha256 != prepared.test_plan_sha256:
         raise IntegrityError("run must use the previously prepared test plan")
+    _bind_plan_files(response, following)
     for field in ("phase", "artifact"):
         if following.payload[field] != previous.payload[field]:
             raise IntegrityError(f"changed dynamic preparation context: {field}")
     previous_ids = cast(list[str], previous.payload["obligation_ids"])
     following_ids = cast(list[str], following.payload["obligation_ids"])
-    if set(following_ids) != set(previous_ids):
+    if following_ids != previous_ids:
         raise IntegrityError("changed dynamic preparation obligations")
     return following

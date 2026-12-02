@@ -1,0 +1,93 @@
+def _invoke_applied(*args):
+    path = Path(__file__).resolve().with_name(_BINARY)
+    if _sha256(path) != _EXPECTED:
+        raise ValueError("candidate binary hash mismatch before import")
+    invoke, loaded_path = _load_native(path)
+    loaded_digest = _sha256(loaded_path)
+    if loaded_path != path or loaded_digest != _EXPECTED:
+        raise ValueError("worker loaded another Go candidate")
+    try:
+        value = invoke(*args)
+    except RuntimeError as exc:
+        return {"error": str(exc), "loaded_binary_sha256": loaded_digest}
+    return {"value": value, "loaded_binary_sha256": loaded_digest}
+
+
+def _applied_proxy(path, evidence):
+    from fasteranything.contracts.execution_models import WorkerBatchRequest, WorkerItem
+    from fasteranything.contracts.tagged_codec import decode, encode
+    from fasteranything.execution.service import LocalExecutionService
+
+    execution = LocalExecutionService(path.parent)
+    def invoke(*args):
+        batch = execution.run_worker_batch(WorkerBatchRequest(
+            module_path=Path(__file__).name, function="_invoke_applied",
+            items=[WorkerItem(args=[encode(value) for value in args])],
+        ))
+        item = batch.items[0]
+        if batch.status != "COMPLETED" or item.status != "RETURNED":
+            raise RuntimeError(item.exception_type or batch.process.diagnostic or batch.status)
+        result = decode(item.value)
+        if result["loaded_binary_sha256"] != _EXPECTED:
+            raise ValueError("worker loaded another Go candidate")
+        if evidence is not None:
+            evidence["loaded_binary_sha256"] = result["loaded_binary_sha256"]
+            evidence["native_calls"] += 1
+        if "error" in result:
+            raise RuntimeError(result["error"])
+        return result["value"]
+    return invoke
+
+
+def _load_native(path, applied=False, evidence=None):
+    import builtins
+    import ctypes as c
+    import os
+    import struct
+
+    if getattr(builtins, "_fasteranything_worker_pid", None) != os.getpid():
+        if applied:
+            return _applied_proxy(path, evidence), None
+        raise RuntimeError("Go candidate requires an isolated ExecutionService worker")
+    dll = c.CDLL(str(path))
+    dll.Free.argtypes = [c.c_void_p]
+    dll.Free.restype = None
+    scalars = {"int": c.c_int64, "float": c.c_double, "bool": c.c_uint8}
+    elements = {"bytes": c.c_uint8, "list[int]": c.c_int64, "list[float]": c.c_double}
+    abi = []
+    for param in _PARAMETERS:
+        kind = param["kind"]
+        if kind in scalars:
+            abi.append(scalars[kind])
+        else:
+            abi.extend([c.POINTER(elements[kind]), c.c_size_t])
+    dll.Invoke.argtypes = [*abi, c.POINTER(c.c_void_p), c.POINTER(c.c_size_t), c.POINTER(c.c_void_p)]
+    dll.Invoke.restype = c.c_int
+    def invoke(*args):
+        inputs = []
+        for param, value in zip(_PARAMETERS, args):
+            kind = param["kind"]
+            if kind in scalars:
+                inputs.append(value)
+            else:
+                element = elements[kind]
+                buffer = ((element * len(value)).from_buffer_copy(value) if kind == "bytes"
+                          else (element * len(value))(*value))
+                inputs.extend([buffer, len(value)])
+        output, length, message = c.c_void_p(), c.c_size_t(), c.c_void_p()
+        try:
+            code = dll.Invoke(*inputs, c.byref(output), c.byref(length), c.byref(message))
+            if code:
+                detail = c.string_at(message).decode("utf-8", "replace") if message.value else "native error"
+                raise RuntimeError(detail)
+            data = c.string_at(output, length.value)
+            kind = FA_RETURNS
+            if kind == "bytes":
+                return data
+            if kind.startswith("list["):
+                return [v for v, in struct.iter_unpack("<q" if kind == "list[int]" else "<d", data)]
+            return struct.unpack({"int": "<q", "float": "<d", "bool": "<?"}[kind], data)[0]
+        finally:
+            dll.Free(output)
+            dll.Free(message)
+    return invoke, Path(dll._name).resolve(strict=True)

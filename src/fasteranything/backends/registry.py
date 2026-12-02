@@ -1,6 +1,6 @@
 """Backend operations and explicit reservations for later language implementations."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from fasteranything.contracts.models import BuildResult, CandidateArtifact
@@ -12,10 +12,12 @@ class BackendCapability:
     status: str
     reasons: tuple[str, ...]
     modes: dict[str, str]
+    toolchain: dict[str, str] = field(default_factory=dict)
 
 
 class TargetBackend[Candidate, **PrepareArgs](Protocol):
-    language: str
+    @property
+    def language(self) -> str: ...
 
     def capabilities(self) -> BackendCapability: ...
     def prepare(self, *args: PrepareArgs.args, **kwargs: PrepareArgs.kwargs) -> Candidate: ...
@@ -27,8 +29,8 @@ class TargetBackend[Candidate, **PrepareArgs](Protocol):
 
 class BackendRegistry:
     _reserved = {
-        "Go": ("NOT_CONFIGURED", "planned for Stage 3"),
-        "C++": ("NOT_CONFIGURED", "planned for Stage 3"),
+        "Go": ("NOT_CONFIGURED", "backend not registered"),
+        "C++": ("NOT_CONFIGURED", "backend not registered"),
         **dict.fromkeys(("Zig", "Nim", "Mojo", "Julia"), ("UNSUPPORTED", "no implementation")),
     }
 

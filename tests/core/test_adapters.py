@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -6,7 +7,7 @@ import sys
 import pytest
 
 from fasteranything.contracts.execution_models import ExecutionResult
-from fasteranything.core.adapters import CLIAdapter
+from fasteranything.core.adapters import CLIAdapter, PythonAdapter
 from fasteranything.execution import LocalExecutionService
 
 
@@ -39,7 +40,7 @@ class FixtureRunner:
 
 
 def configured(workspace, runner, monkeypatch):
-    adapter = CLIAdapter("static", workspace, runner)
+    adapter = CLIAdapter("static", workspace, runner, expected_fixture=True)
     monkeypatch.setattr(adapter, "capability", lambda: "READY")
     return adapter
 
@@ -97,6 +98,15 @@ def test_cache_cannot_reuse_modified_evidence(workspace, monkeypatch):
     assert not (workspace / "out.json").exists()
 
 
+def test_response_cannot_overwrite_hashed_input(workspace, monkeypatch):
+    source = workspace / "baseline/main.py"
+    original = source.read_bytes()
+    runner = FixtureRunner(workspace)
+    result = configured(workspace, runner, monkeypatch).invoke("request.json", "baseline/main.py")
+    assert result.exit_code == 3 and runner.calls == 0
+    assert source.read_bytes() == original
+
+
 def test_response_published_from_real_child(workspace, monkeypatch):
     fixture = (FIXTURES / "static.response.json").read_bytes()
     (workspace / "fixture.json").write_bytes(fixture)
@@ -128,3 +138,60 @@ def test_response_published_from_real_child(workspace, monkeypatch):
     assert result.response.fixture and not result.response.is_live_success
     assert (workspace / "out.json").read_bytes() == fixture
     assert not list(workspace.glob(".fa-call-*"))
+
+
+@pytest.mark.parametrize(("error", "code"), [
+    (RuntimeError(), 1), (ValueError(), 2), (TimeoutError(), 4), (InterruptedError(), 4),
+])
+def test_direct_module_errors_do_not_publish(workspace, error, code):
+    def handler(request, **kwargs):
+        raise error
+
+    result = PythonAdapter("static", workspace, LocalExecutionService(workspace), handler=handler).invoke(
+        "request.json", "response.json")
+    assert result.exit_code == code and not (workspace / "response.json").exists()
+
+
+@pytest.mark.parametrize(("expected", "actual"), [(False, True), (True, False)])
+def test_direct_fixture_must_match_both_directions(workspace, expected, actual):
+    def handler(request, **kwargs):
+        result = json.loads((FIXTURES / "static.response.json").read_bytes())
+        result["fixture"] = actual
+        return result
+
+    adapter = PythonAdapter("static", workspace, LocalExecutionService(workspace),
+                            handler=handler, expected_fixture=expected)
+    assert adapter.invoke("request.json", "out.json").exit_code == 3
+    assert not (workspace / "out.json").exists()
+
+
+def test_direct_live_reply_with_wrong_job_is_rejected(workspace):
+    def handler(request, **kwargs):
+        result = json.loads((FIXTURES / "static.response.json").read_bytes())
+        result.update(fixture=False, job_id="another-job")
+        return result
+
+    adapter = PythonAdapter("static", workspace, LocalExecutionService(workspace), handler=handler)
+    assert adapter.invoke("request.json", "out.json").exit_code == 3
+
+
+@pytest.mark.parametrize(("claim", "measured", "expected"), [(0.01, 0.01, 0), (1.0, 0.01, 3)])
+def test_static_similarity_binds_measurement_without_setting_gate(workspace, claim, measured, expected):
+    def handler(request, **kwargs):
+        result = json.loads((FIXTURES / "static.response.json").read_bytes())
+        result["fixture"] = False
+        receipt = json.dumps({"method": "synthetic syntax comparison",
+                              "source_manifest_sha256": request.source_manifest_sha256,
+                              "artifact_sha256": result["payload"]["artifact_sha256"],
+                              "structural_similarity": measured}).encode()
+        (workspace / "similarity.json").write_bytes(receipt)
+        evidence = {"path": "similarity.json", "sha256": hashlib.sha256(receipt).hexdigest()}
+        result["artifacts"].append(evidence)
+        result["payload"].update(structural_similarity=claim, similarity_evidence=evidence)
+        return result
+
+    adapter = PythonAdapter("static", workspace, LocalExecutionService(workspace), handler=handler)
+    answer = adapter.invoke("request.json", "out.json")
+    assert answer.exit_code == expected
+    if expected == 0:
+        assert answer.response.status == "PASS"

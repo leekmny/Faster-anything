@@ -1,5 +1,7 @@
 """Synthetic App Server v2 peer. No test initiates a real sign-in or model turn."""
 
+import json
+from dataclasses import replace
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Event, Thread
@@ -103,7 +105,7 @@ class Peer:
             assert p["threadId"] == self.thread_id and len(p["input"]) == 1
             assert REQUEST.python_source in p["input"][0]["text"]
             assert p["outputSchema"]["additionalProperties"] is False
-            assert p["outputSchema"]["required"] == ["rust_body"]
+            assert p["outputSchema"]["required"] == [getattr(self.owner, "body_field", "rust_body")]
             result = {"turn": {"id": "turn", "items": [], "status": "inProgress"}}
             self.turn_started.set()
         elif m == "turn/interrupt":
@@ -348,6 +350,23 @@ def test_unexpected_external_environment_blocks_before_candidate_source_is_sent(
         with pytest.raises(ProviderError, match="unsafe_session"):
             provider.generate(REQUEST)
     assert all(m.get("method") != "turn/start" for m in server.peers[0].messages)
+
+
+@pytest.mark.parametrize("language", ["Go", "C++"])
+def test_native_provider_negotiates_body_schema_and_public_feedback(server, language):
+    server.body_field = "body"
+    server.on_turn = lambda peer: peer.finish('{"body":"return 42;"}')
+    request = replace(REQUEST, language=language, public_feedback={"kind": "compile_error"})
+    with CodexProvider(transport_factory=server) as provider:
+        result = provider.generate(request)
+        assert result.body == "return 42;" and not result.fixture
+        messages = server.peers[0].messages
+        thread = next(m["params"] for m in messages if m.get("method") == "thread/start")
+        turn = next(m["params"] for m in messages if m.get("method") == "turn/start")
+        assert language in thread["baseInstructions"]
+        sent = json.loads(turn["input"][0]["text"])
+        assert sent["signature"] == request.rust_signature and "rust_signature" not in sent
+        assert sent["public_feedback"] == request.public_feedback
 
 
 def test_fixture_is_explicit_and_separate_from_live_provider():

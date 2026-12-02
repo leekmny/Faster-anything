@@ -7,11 +7,11 @@ from typing import Annotated, Literal, Self, TypeVar
 
 from pydantic import BaseModel, Field, JsonValue, StrictBool, ValidationError, model_validator
 
-from .canonical import IntegrityError, compute_request_sha256, resolve_file
+from .canonical import IntegrityError, compute_request_sha256, load_strict_json, resolve_file
 from .models import (
-    SHA256, BenchmarkPlan, BenchmarkResult, BenchmarkStatus, CandidateArtifact, CheckStatus,
+    SHA256, BenchmarkPlan, BenchmarkResult, BenchmarkStatus, BuildResult, CandidateArtifact, CheckStatus,
     ComparisonTarget, Contract, DynamicComparisonResult, FileDigest, Identifier, OptimizationMode,
-    ScenarioManifest, SemanticContract, SourceSnapshot, StaticAnalysisResult,
+    ScenarioManifest, SemanticContract, SimilarityEvidence, SourceSnapshot, StaticAnalysisResult,
 )
 
 
@@ -66,6 +66,7 @@ class ResponseEnvelope(Context):
 class SourceInput(Contract):
     source_manifest: SourceSnapshot
     semantic_contract: SemanticContract
+    experiment: FileDigest | None = None
 
 
 class StaticInput(SourceInput):
@@ -84,6 +85,7 @@ class DynamicPrepareInput(_DynamicContext):
 class DynamicInput(_DynamicContext):
     operation: Literal["run"] = "run"
     test_plan: ScenarioManifest
+    plan_evidence: list[FileDigest] = Field(default_factory=list)
 
 
 class PreparedTestPlan(Contract):
@@ -92,13 +94,19 @@ class PreparedTestPlan(Contract):
     test_plan_sha256: SHA256
 
 
-class PrepareInput(SourceInput):
+class BenchmarkContext(SourceInput):
+    phase: Literal["selection", "final_confirmation"] | None = None
+    target_contracts: dict[Identifier, SemanticContract] | None = None
+
+
+class PrepareInput(BenchmarkContext):
     operation: Literal["prepare"]
 
 
-class RunInput(SourceInput):
+class RunInput(BenchmarkContext):
     operation: Literal["run"]
     plan: BenchmarkPlan
+    plan_evidence: list[FileDigest] = Field(default_factory=list)
 
 
 class PreparedPlan(Contract):
@@ -176,6 +184,8 @@ def validate_request(module_id: str, data: object) -> RequestEnvelope:
         _match(_digest(baseline.snapshot) == req.source_manifest_sha256, "baseline snapshot mismatch")
         if req.payload.get("operation") == "run":
             run = _parse(RunInput, req.payload)
+            if run.phase is not None and run.plan.workload_roles is None:
+                raise ValueError("phased comparison requires fixed full workload roles")
             _match(req.benchmark_plan_sha256 == _digest(run.plan), "stored benchmark plan changed")
             _match(run.plan.target_set_sha256 == req.target_set_sha256, "plan bound to another target set")
             src = run
@@ -183,6 +193,12 @@ def validate_request(module_id: str, data: object) -> RequestEnvelope:
             src = _parse(PrepareInput, req.payload)
             if req.benchmark_plan_sha256 is not None:
                 raise ValueError("prepare requires a null benchmark plan")
+        if isinstance(src, BenchmarkContext) and src.phase is not None:
+            candidates = {t.target_id for t in targets if t.role == "candidate"}
+            _match(src.target_contracts is not None and set(src.target_contracts) == candidates,
+                   "candidate contracts do not match benchmark targets")
+            if src.phase == "final_confirmation" and len(candidates) != 1:
+                raise ValueError("confirmation requires exactly one frozen candidate")
     else:
         raise ValueError("unknown module")
     _match(req.source_manifest_sha256 == _digest(src.source_manifest), "source snapshot mismatch")
@@ -231,9 +247,15 @@ def _check_benchmark(req: RequestEnvelope, reply: ResponseEnvelope) -> None:
     if not completed:
         if payload.get("operation", operation) != operation:
             raise ValueError("benchmark response operation changed")
-        if operation == "prepare" and {"samples", "ranking", "rankings", "rank", "ranks"} & payload.keys():
-            raise ValueError("benchmark prepare cannot return samples or rankings")
-        result_fields = ("plan", "benchmark_plan_sha256") if operation == "prepare" else ("samples",)
+        if operation == "prepare" and (
+            {"samples", "ranking", "rankings", "rank", "ranks", "metrics", "ranking_uncertain"}
+            & payload.keys()
+        ):
+            raise ValueError("benchmark prepare cannot return measurements or rankings")
+        if "metrics" in payload:
+            raise ValueError("incomplete benchmarks cannot supply decision statistics")
+        result_fields = (("plan", "benchmark_plan_sha256") if operation == "prepare"
+                         else ("samples", "environment_fingerprint"))
         partial = {key: payload[key] for key in result_fields if key in payload}
         if not partial:
             return
@@ -242,6 +264,8 @@ def _check_benchmark(req: RequestEnvelope, reply: ResponseEnvelope) -> None:
         prepared = _parse(PreparedPlan, payload)
         _match(_digest(prepared.plan) == prepared.benchmark_plan_sha256, "returned plan digest mismatch")
         _match(prepared.plan.target_set_sha256 == req.target_set_sha256, "returned plan target mismatch")
+        if req.payload.get("phase") is not None and prepared.plan.workload_roles is None:
+            raise ValueError("phased comparison requires fixed full workload roles")
         return
     run = _parse(RunInput, req.payload)
     result = _parse(BenchmarkResult, payload)
@@ -250,6 +274,10 @@ def _check_benchmark(req: RequestEnvelope, reply: ResponseEnvelope) -> None:
     seen: set[tuple[str, str, str]] = set()
     workloads, blocks = set(run.plan.workload_ids), set(run.plan.block_ids)
     for sample in result.samples:
+        if run.phase is not None:
+            _match(result.environment_fingerprint is not None
+                   and sample.environment_fingerprint == result.environment_fingerprint,
+                   "sample does not belong to the evaluation PC")
         _match(targets.get(sample.target_id) == sample.target_sha256, "sample target mismatch")
         _match(sample.benchmark_plan_sha256 == req.benchmark_plan_sha256, "sample plan mismatch")
         _match(sample.unit == run.plan.unit and sample.workload_id in workloads
@@ -259,6 +287,19 @@ def _check_benchmark(req: RequestEnvelope, reply: ResponseEnvelope) -> None:
         seen.add(key)
     if completed:
         _match(len(seen) == len(targets) * len(workloads) * len(blocks), "missing scheduled sample")
+        if run.phase is not None or result.metrics:
+            _match(set(result.metrics) == set(targets), "missing or extra target statistics")
+            if result.environment_fingerprint is None or result.ranking_uncertain is None:
+                raise ValueError("missing benchmark environment or ranking uncertainty")
+            for target in req.comparison_targets or []:
+                metric = result.metrics[target.target_id]
+                if (metric.function_median_ns is not None or metric.function_ci95 is not None) and (
+                    run.plan.workload_roles is not None and "function" not in run.plan.workload_roles.values()
+                ):
+                    raise ValueError("function statistics need scheduled function measurements")
+                if (run.phase == "final_confirmation" and target.role == "candidate"
+                        and metric.sufficient_samples and metric.workload_ci95 is None):
+                    raise ValueError("confirmation needs a full workload speedup interval")
 
 
 def validate_response(module_id: str, request: RequestEnvelope, data: object) -> ResponseEnvelope:
@@ -266,6 +307,11 @@ def validate_response(module_id: str, request: RequestEnvelope, data: object) ->
     if isinstance(data, ResponseEnvelope):
         data = data.model_dump(mode="json")
     reply = _parse(ResponseEnvelope, data)
+    if reply.cache_info.reused and (
+        module_id == "benchmarks" or req.payload.get("operation") == "prepare"
+        or req.payload.get("phase") == "final_confirmation"
+    ):
+        raise IntegrityError("a fresh module execution is required")
     _match(reply.module_id == module_id, "wrong responding module")
     for field in Context.model_fields:
         _match(getattr(reply, field) == getattr(req, field), f"response context mismatch: {field}")
@@ -286,6 +332,10 @@ def validate_response(module_id: str, request: RequestEnvelope, data: object) ->
                 result = _parse(StaticAnalysisResult, reply.payload)
                 artifact = _parse(StaticInput, req.payload).artifact
                 _match(_digest(artifact) == result.artifact_sha256, "static artifact mismatch")
+                if result.similarity_evidence is not None:
+                    _match(result.similarity_evidence in reply.artifacts, "similarity evidence not published")
+                    if reply.status == CheckStatus.FAIL and not result.blocking_diagnostics:
+                        raise ValueError("structural similarity alone cannot fail a candidate")
                 ids = [o.obligation_id for o in result.obligations]
                 if len(set(ids)) != len(ids):
                     raise ValueError("duplicate delegated obligation")
@@ -307,16 +357,65 @@ def verify_files(workspace: Path, files: list[FileDigest]) -> None:
         _match(actual == file.sha256, "workspace file digest mismatch")
 
 
+def verify_response_files(workspace: Path, request: RequestEnvelope, reply: ResponseEnvelope) -> None:
+    verify_files(workspace, [*reply.artifacts, *reply.cache_info.original_evidence])
+    if reply.module_id == "static" and reply.payload.get("similarity_evidence") is not None:
+        result = _parse(StaticAnalysisResult, reply.payload)
+        assert result.similarity_evidence is not None
+        raw = resolve_file(workspace, result.similarity_evidence.path).read_bytes()
+        measured = _parse(SimilarityEvidence, load_strict_json(raw))
+        _match(measured.artifact_sha256 == result.artifact_sha256
+               and measured.source_manifest_sha256 == request.source_manifest_sha256
+               and measured.structural_similarity == result.structural_similarity,
+               "similarity receipt differs from the claim or its bound inputs")
+
+
 def _artifact_files(artifact: CandidateArtifact) -> list[FileDigest]:
-    return [*artifact.candidate_manifest.files, artifact.wrapper, artifact.build, artifact.binary]
+    files = [*artifact.candidate_manifest.files, artifact.wrapper, artifact.build, artifact.binary]
+    if artifact.provenance is not None:
+        p = artifact.provenance
+        files.extend((p.source, p.generated_source, p.lockfile))
+    return files
 
 
-def verify_request_files(workspace: Path, request: RequestEnvelope) -> None:
+def request_files(request: RequestEnvelope) -> list[FileDigest]:
     files = _parse(SourceSnapshot, request.payload["source_manifest"]).files.copy()
+    if request.payload.get("experiment") is not None:
+        files.append(_parse(FileDigest, request.payload["experiment"]))
+    evidence = request.payload.get("plan_evidence", [])
+    if isinstance(evidence, list):
+        files.extend(_parse(FileDigest, item) for item in evidence)
     if request.candidate_id is not None:
         files.extend(_artifact_files(_parse(CandidateArtifact, request.payload["artifact"])))
     for target in request.comparison_targets or []:
         files.extend(target.snapshot.files)
         if target.artifact is not None:
             files.extend(_artifact_files(target.artifact))
-    verify_files(workspace, files)
+    return files
+
+
+def verify_request_files(workspace: Path, request: RequestEnvelope) -> None:
+    files = request_files(request)
+    verify_files(workspace, list({(f.path, f.sha256): f for f in files}.values()))
+    source = SourceSnapshot.model_validate(request.payload["source_manifest"])
+    artifacts = [t.artifact for t in request.comparison_targets or [] if t.artifact is not None]
+    if request.candidate_id is not None:
+        artifacts.append(CandidateArtifact.model_validate(request.payload["artifact"]))
+    contracts = request.payload.get("target_contracts")
+    for artifact in artifacts:
+        p = artifact.provenance
+        if p is None:  # Stage 1 artifacts had no embedded build receipt.
+            continue
+        expected = request.semantic_contract_sha256
+        if isinstance(contracts, dict):
+            expected = compute_request_sha256(contracts[artifact.candidate_id])
+        _match(p.semantic_contract_sha256 == expected and p.source in source.files,
+               "candidate build does not match source or semantic contract")
+        raw = resolve_file(workspace, artifact.build.path).read_bytes()
+        receipt = _parse(BuildResult, load_strict_json(raw))
+        _match(receipt.candidate_id == artifact.candidate_id and receipt.provenance == p
+               and receipt.status == "BUILT" and receipt.exit_code == 0
+               and [*receipt.artifacts, artifact.build] == artifact.candidate_manifest.files
+               and all(f in receipt.artifacts for f in (
+                   artifact.wrapper, artifact.binary, p.generated_source, p.lockfile
+               )), "build receipt does not bind the candidate files")

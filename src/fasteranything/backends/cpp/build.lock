@@ -1,0 +1,4 @@
+nanobind==2.9.2
+CXX_STANDARD=17
+CMAKE_BUILD_TYPE=Release
+nanobind_add_module=NOMINSIZE

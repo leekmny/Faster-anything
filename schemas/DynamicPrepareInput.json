@@ -49,7 +49,11 @@
           "type": "string"
         },
         "target_language": {
-          "const": "Rust",
+          "enum": [
+            "Rust",
+            "Go",
+            "C++"
+          ],
           "title": "Target Language",
           "type": "string"
         },
@@ -300,6 +304,17 @@
   "properties": {
     "artifact": {
       "$ref": "#/$defs/CandidateArtifact"
+    },
+    "experiment": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FileDigest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "obligation_ids": {
       "items": {

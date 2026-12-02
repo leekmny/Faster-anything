@@ -1,4 +1,4 @@
-"""Stage 2 workload policy. Python is the baseline and Rust is the enabled backend."""
+"""Rank available native backends using the representative Python workload."""
 
 from collections.abc import Mapping
 from typing import Any
@@ -9,7 +9,7 @@ from .sources import Selection
 
 
 class LanguageRecommender:
-    version = "hybrid-2.1"
+    version = "hybrid-3.0"
 
     def recommend(
         self,
@@ -35,37 +35,44 @@ class LanguageRecommender:
             has_lists = any(shape.get("type") == "list" for shape in shapes.values())
             max_length = max((s.get("max_length", 0) for s in shapes.values()), default=0)
             reasons = {
-                name: "No Stage 2 backend implementation."
-                for name in ("go", "cpp", "zig", "nim", "mojo", "julia")
+                name: "No verified backend implementation."
+                for name in ("zig", "nim", "mojo", "julia")
             }
             uncertainty = ["Guard, conversion and FFI costs need native end-to-end measurement."]
+            native = {"rust": "Rust", "go": "Go", "cpp": "C++"}
+            unavailable = ""
             if not selection.supported:
-                reasons["rust"] = "; ".join(selection.reasons)
+                unavailable = "; ".join(selection.reasons)
             elif not profile["execution"]["evidence_complete"]:
-                reasons["rust"] = "Profile did not complete."
+                unavailable = "Profile did not complete."
             elif not calls:
-                reasons["rust"] = "No call to the target in the representative workload."
-            elif capabilities.get("Rust tools (Windows)") != "READY":
-                reasons["rust"] = "Rust build tools are blocked or unverified by doctor."
+                unavailable = "No call to the target in the representative workload."
             else:
                 try:
                     RustSignature.from_source(
                         selection.source, selection.qualname, selection.semantic_contract
                     )
                 except ValueError as exc:
-                    reasons["rust"] = str(exc)
+                    unavailable = str(exc)
+            for name, label in native.items():
+                status = capabilities.get(label, capabilities.get(f"{label} tools (Windows)"))
+                if unavailable or status != "READY":
+                    reasons[name] = unavailable or f"{label} build tools are blocked or unverified."
+            available = [name for name in native if name not in reasons]
             order = ["python"]
-            if "rust" not in reasons:
+            if available:
                 # List elements need individual Python conversions; short, frequent calls
                 # seldom amortize the crossing. Actual benchmark decisions belong to core.
                 minimum_per_call = 0.00002
                 if has_lists:
                     minimum_per_call = 0.0003 if max_length >= 256 else 0.0001
                 dense = share >= 0.10 and own / calls >= minimum_per_call
-                order = ["rust", "python"] if dense else ["python", "rust"]
+                order = [*available, "python"] if dense else ["python", *available]
             if profile["amdahl"]["reason"]:
                 uncertainty.append(profile["amdahl"]["reason"])
             requested = overrides.get(target)
+            if requested == "c++":
+                requested = "cpp"
             if requested:
                 if requested in order:
                     order.remove(requested)

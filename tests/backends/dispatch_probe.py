@@ -47,3 +47,26 @@ def scalar_and_list_paths(wrapper_path):
         call([0.5], factor=float("inf")).hex(),
     ]
     return {"outputs": outputs, "counts": counts}
+
+
+def crash_after_dispatch(wrapper_path, should_crash):
+    import os
+    bind = runpy.run_path(wrapper_path)["bind"]
+    counts = {}
+    result = bind(runpy.run_path("floor.py")["floor"], evidence=counts)([-3, 2])
+    if should_crash:
+        os._exit(37)
+    return result
+
+
+def exercise_go_error(path):
+    original = runpy.run_path("floor.py")["floor"]
+    calls = {}
+    call = runpy.run_path(path)["bind"](original, evidence=calls)
+    errors = []
+    for args in ([], [], [12], []):
+        try:
+            errors.append(call(args))
+        except RuntimeError as exc:
+            errors.append(str(exc))
+    return errors, calls

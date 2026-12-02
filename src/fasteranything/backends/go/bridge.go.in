@@ -1,0 +1,41 @@
+// ABI v1. Input scalars are int64_t, double or uint8_t (bool). Sequences use a
+// borrowed element pointer and size_t element count, valid only during Invoke.
+// A zero status returns little-endian scalar/sequence bytes in out with a byte
+// count in length. On error, message points to a NUL-terminated UTF-8 string.
+// Free each non-NULL out and message exactly once. Free(NULL) is supported.
+package main
+
+/*
+#include <stdlib.h>
+#include <stdint.h>
+*/
+import "C"
+import (
+    "bytes"
+    "encoding/binary"
+    "unsafe"
+)
+
+//export Free
+func Free(ptr unsafe.Pointer) { C.free(ptr) }
+
+//export Invoke
+func Invoke(FA_PARAMSout *unsafe.Pointer, length *C.size_t, message **C.char) (status C.int) {
+    *out, *length, *message = nil, 0, nil
+    defer func() {
+        if recover() != nil {
+            *message = C.CString("candidate panic")
+            status = 1
+        }
+    }()
+    value := candidate(FA_ARGS)
+    var b bytes.Buffer
+    if err := binary.Write(&b, binary.LittleEndian, value); err != nil {
+        *message = C.CString("cannot encode candidate result")
+        return 1
+    }
+    *out, *length = C.CBytes(b.Bytes()), C.size_t(b.Len())
+    return 0
+}
+
+func main() {}

@@ -96,16 +96,13 @@ def test_cancelling_module_cli_reaps_nested_child(tmp_path):
         assert probe.connect_ex(("127.0.0.1", port)) != 0
 
 
-def test_adapter_checks_cached_evidence_after_delegated_module_call(tmp_path, monkeypatch):
+def test_adapter_checks_evidence_after_delegated_module_call(tmp_path, monkeypatch):
     fixtures = Path(__file__).resolve().parents[2] / "fixtures/contracts"
     shutil.copytree(fixtures / "workspace", tmp_path, dirs_exist_ok=True)
     shutil.copyfile(fixtures / "static.request.json", tmp_path / "request.json")
     response = json.loads((fixtures / "static.response.json").read_bytes())
-    response["cache_info"] = {
-        "reused": True,
-        "original_run_at": "2026-01-01T00:00:00Z",
-        "original_evidence": [{"path": "evidence", "sha256": hashlib.sha256(b"ok").hexdigest()}],
-    }
+    evidence = {"path": "evidence", "sha256": hashlib.sha256(b"ok").hexdigest()}
+    response["artifacts"] = [evidence]
     (tmp_path / "template.json").write_text(json.dumps(response))
     (tmp_path / "evidence").write_bytes(b"ok")
     (tmp_path / "sample.py").write_text("def work(): return 42\n")
@@ -128,8 +125,8 @@ def test_adapter_checks_cached_evidence_after_delegated_module_call(tmp_path, mo
             argv = [sys.executable, "-I", "-c", module_cli, *request.argv[4:]]
             return super().run_process(request.model_copy(update={"argv": argv}))
 
-    adapter = CLIAdapter("static", tmp_path, FixtureModuleExecutor(tmp_path))
-    monkeypatch.setattr(adapter, "capability", lambda: "READY")
+    adapter = CLIAdapter("static", tmp_path, FixtureModuleExecutor(tmp_path), expected_fixture=True)
+    monkeypatch.setattr(adapter, "capability", lambda: "FIXTURE_ONLY")
     first = adapter.invoke("request.json", "response.json", timeout_ms=8000)
     assert first.exit_code == 0, first
     assert first.capability == "FIXTURE_ONLY" and (tmp_path / "response.json").is_file()
@@ -137,3 +134,14 @@ def test_adapter_checks_cached_evidence_after_delegated_module_call(tmp_path, mo
     second = adapter.invoke("request.json", "other.json", timeout_ms=8000)
     assert second.exit_code == 3, second
     assert not (tmp_path / "other.json").exists()
+
+    (tmp_path / "evidence").write_bytes(b"ok")
+    response["cache_info"] = {
+        "reused": True,
+        "original_run_at": "2026-01-01T00:00:00Z",
+        "original_evidence": [evidence],
+    }
+    (tmp_path / "template.json").write_text(json.dumps(response))
+    external = adapter.invoke("request.json", "cached.json", timeout_ms=8000)
+    assert external.exit_code == 3, external
+    assert not (tmp_path / "cached.json").exists()
