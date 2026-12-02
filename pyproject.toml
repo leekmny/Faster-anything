@@ -10,6 +10,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = ["pydantic>=2.11,<3"]
 
 [project.optional-dependencies]
+rust = ["maturin==1.10.2"]
 ui = ["PySide6>=6.8,<7"]
 static = []
 dynamic = ["hypothesis>=6.120,<7"]

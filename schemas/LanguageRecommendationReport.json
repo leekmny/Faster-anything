@@ -1,10 +1,39 @@
 {
   "additionalProperties": false,
   "properties": {
+    "excluded": {
+      "additionalProperties": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "type": "object"
+      },
+      "title": "Excluded",
+      "type": "object"
+    },
     "job_id": {
       "minLength": 1,
       "title": "Job Id",
       "type": "string"
+    },
+    "overrides": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Overrides",
+      "type": "object"
+    },
+    "policy_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Policy Version"
     },
     "rationale": {
       "additionalProperties": {
@@ -28,6 +57,16 @@
         "minLength": 1
       },
       "title": "Recommendations",
+      "type": "object"
+    },
+    "unverified": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Unverified",
       "type": "object"
     }
   },

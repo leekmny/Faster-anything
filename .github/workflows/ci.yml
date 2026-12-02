@@ -1,4 +1,4 @@
-name: Bootstrap
+name: Contracts and Rust smoke
 on: [push, pull_request]
 permissions:
   contents: read
@@ -20,5 +20,17 @@ jobs:
       - run: uv run --locked --extra dev ruff check .
       - run: uv run --locked --extra dev mypy
       - run: uv run --locked --extra dev python scripts/generate_schemas.py --check
-      - run: uv run --locked --extra dev pytest -q
       - run: uv run --locked --extra dev fasteranything selftest
+      - name: Test and call the golden release extensions
+        shell: pwsh
+        run: |
+          if ($IsWindows) {
+            $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+            $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vs) { throw 'MSVC x64 tools are required for the Windows release smoke' }
+            & (Join-Path $vs 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+            Get-Command cl.exe, link.exe | Select-Object Name, Source
+          }
+          uv run --locked --extra dev --extra rust pytest -q -rs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          uv run --locked --extra dev --extra rust python scripts/stage2_smoke.py --provider fixture --workspace "$env:RUNNER_TEMP/fa-stage2"

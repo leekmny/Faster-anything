@@ -40,6 +40,19 @@ _ENVIRONMENT = frozenset(
         "LIBPATH",
     }
 )
+# Build tools may need an explicit, isolated cache or toolchain. Do not inherit
+# these variables in workloads or workers that did not request them.
+_BUILD_ENVIRONMENT = {"CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "RUSTC", "CARGO_TARGET_DIR"}
+
+
+def effective_environment(overrides: dict[str, str]) -> dict[str, str]:
+    """Return the allowlisted environment used by a supervised process."""
+    allowed = {key: value for key, value in os.environ.items() if key.upper() in _ENVIRONMENT}
+    for key, value in overrides.items():
+        if key.upper() not in _ENVIRONMENT and key.upper() not in _BUILD_ENVIRONMENT:
+            raise ValueError("environment variable is not allowlisted")
+        allowed[key.upper() if os.name == "nt" else key] = value
+    return allowed
 
 
 class ExecutionService(Protocol):
@@ -201,12 +214,13 @@ def _supervise(
 
 
 class LocalExecutionService:
-    def __init__(self, workspace: Path) -> None:
+    def __init__(self, workspace: Path, *, worker_python: str = sys.executable) -> None:
         self.workspace = workspace.resolve(strict=True)
         if not self.workspace.is_dir():
             raise ValueError("workspace must be a directory")
         self._cancelled: set[str] = set()
         self._mutex = threading.Lock()
+        self.worker_python = worker_python
 
     def cancel(self, token: str) -> None:
         with self._mutex:
@@ -233,11 +247,7 @@ class LocalExecutionService:
         started = monotonic()
         deadline = started + request.timeout_ms / 1000
         cwd = resolve_workspace_path(self.workspace, request.cwd)
-        allowed = {key: value for key, value in os.environ.items() if key.upper() in _ENVIRONMENT}
-        for key, value in request.env.items():
-            if key.upper() not in _ENVIRONMENT:
-                raise ValueError("environment variable is not allowlisted")
-            allowed[key] = value
+        allowed = effective_environment(request.env)
 
         def check() -> None:
             with self._mutex:
@@ -266,7 +276,8 @@ class LocalExecutionService:
         module = resolve_workspace_path(cwd, request.module_path)
         process = self.run_process(
             ExecutionRequest(
-                argv=[sys.executable, "-I", "-m", "fasteranything.execution._worker", str(module)],
+                argv=[self.worker_python, "-I", str(Path(__file__).with_name("_worker.py").resolve()),
+                      str(module)],
                 cwd=request.cwd,
                 timeout_ms=request.timeout_ms,
                 output_limit_bytes=request.output_limit_bytes,

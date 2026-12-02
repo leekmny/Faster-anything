@@ -9,7 +9,12 @@
     "ExecutionService / LocalExecutionService",
     "ModuleAdapter / CLIAdapter",
     "ApplicationService / FixtureApplicationService (fixture only)",
-    "CLI doctor / selftest"
+    "CLI doctor / selftest / profile",
+    "LocalApplicationService.analyze_project / provider connection",
+    "ModelProvider / CodexProvider (App Server v2) / FixtureModelProvider",
+    "ProfilerAdapter / CProfileAdapter / LanguageRecommender / verify_analysis",
+    "TargetBackend / BackendRegistry / RustBackend / BuildProvenance",
+    "porting.pipeline.run_rust_candidate (HYBRID_FUNCTION Rust smoke)"
   ],
   "contract_smoke_command": "uv run --locked --extra dev python -m pytest -q tests/contracts",
   "golden_examples": [
@@ -33,7 +38,7 @@
     "fixtures/contracts/tagged_vectors.json"
   ],
   "unimplemented_scope": [
-    "CodexProvider, profiler, native porting/build, repair loop",
+    "Go and C++ backends, bounded repair loop",
     "live static, dynamic, benchmarks, reports, UI",
     "final decision, SQLite, apply/rollback, integration and packaging",
     "WHOLE_PROJECT (UNSUPPORTED)"

@@ -54,3 +54,9 @@ run_request = validate_prepare_to_run(prepare_request, prepare_response, run_req
 `tagged_codec.encode`와 `decode`를 JSON 경계에서 사용한다. bool은 그대로 보존한다. 안전 범위 밖의 정수, 특수 실수, bytes, tuple, 숫자 배열에는 `__fa_type__` 태그를 붙인다. 이미 같은 키를 가진 딕셔너리는 entries로 감싼다. 숫자 배열에는 dtype, shape와 little-endian base64 데이터를 기록한다. [공통 테스트 벡터](fixtures/contracts/tagged_vectors.json)를 사용하면 네 모듈이 같은 데이터를 주고받는지 확인할 수 있다.
 
 [합성 요청과 응답](fixtures/contracts/)에서 static·dynamic·prepare·run 쌍을 확인할 수 있다. dynamic의 실패 응답은 반례를 담고 있다. negative 디렉터리는 교체된 산출물, 해시 불일치, 경로 탈출, 중복 키 등의 거부 입력이다. fixture 플래그가 있는 응답은 실제 정확성·성능 근거로 채택할 수 없다.
+
+## Stage 2에서 이어받을 데이터
+
+- `ProjectManifest`에 원래 명령·작업 폴더, 환경변수 이름, 대표 입력과 자원 해시, 선택 함수와 유지할 Python 범위를 담는다. `LanguageRecommendationReport`는 대상별 추천 순서, 제외 사유, 미확인 조건, 정책 버전과 override를 제공한다.
+- 새 Rust 산출물에는 `CandidateArtifact.provenance`와 `BuildResult.provenance`가 있다. 두 값의 원본·생성 소스 식별자, 모델·프롬프트·도구체인, 잠금 파일과 템플릿 해시를 함께 확인한다. 빌드 완료 상태는 `BUILT`다. 후보별 래퍼와 바이너리는 각각 SHA-256으로 식별한다. 기존 요청에서 생략했던 필드는 해시를 검증할 때도 생략한다.
+- `run_rust_candidate`의 `COMPLETED`는 워커·진입점 스모크의 완료 상태다. `precheck`에 실제 바이너리 해시와 호출 수가 있고, `worker`에는 차등 입력별 결과가 있다. 코어의 최종 성능 판정은 비어 있으며 팀원 모듈 준비 상태는 `team_modules`에 기록한다.

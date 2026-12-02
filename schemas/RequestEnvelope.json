@@ -1,5 +1,89 @@
 {
   "$defs": {
+    "BuildProvenance": {
+      "additionalProperties": false,
+      "properties": {
+        "build_options": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Build Options",
+          "type": "array"
+        },
+        "fixture": {
+          "title": "Fixture",
+          "type": "boolean"
+        },
+        "generated_source": {
+          "$ref": "#/$defs/FileDigest"
+        },
+        "lockfile": {
+          "$ref": "#/$defs/FileDigest"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "module_name": {
+          "minLength": 1,
+          "title": "Module Name",
+          "type": "string"
+        },
+        "prompt_version": {
+          "minLength": 1,
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "semantic_contract_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Semantic Contract Sha256",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/FileDigest"
+        },
+        "target": {
+          "minLength": 1,
+          "title": "Target",
+          "type": "string"
+        },
+        "target_language": {
+          "const": "Rust",
+          "title": "Target Language",
+          "type": "string"
+        },
+        "template_sha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Template Sha256",
+          "type": "string"
+        },
+        "toolchain": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Toolchain",
+          "type": "object"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "target_language",
+        "model",
+        "prompt_version",
+        "fixture",
+        "module_name",
+        "generated_source",
+        "template_sha256",
+        "lockfile",
+        "semantic_contract_sha256",
+        "toolchain",
+        "build_options"
+      ],
+      "title": "BuildProvenance",
+      "type": "object"
+    },
     "CandidateArtifact": {
       "additionalProperties": false,
       "properties": {
@@ -16,6 +100,17 @@
         },
         "candidate_manifest": {
           "$ref": "#/$defs/SourceSnapshot"
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "wrapper": {
           "$ref": "#/$defs/FileDigest"

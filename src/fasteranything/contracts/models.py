@@ -4,7 +4,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import (
     AfterValidator, BaseModel, ConfigDict, Field, JsonValue, StrictBool, StrictFloat, StrictInt,
-    model_validator,
+    SerializerFunctionWrapHandler, model_serializer, model_validator,
 )
 
 from .canonical import check_relative
@@ -85,6 +85,20 @@ class ProjectManifest(Contract):
     project_id: Identifier
     entrypoint: RelativePath
     snapshot: SourceSnapshot
+    project_path: str = "."
+    interpreter: str | None = None
+    argv: list[str] = Field(default_factory=list)
+    absolute_argv_indices: list[Count] = Field(default_factory=list)
+    cwd: str = "."
+    environment_keys: list[str] = Field(default_factory=list)
+    representative_inputs: list[FileDigest] = Field(default_factory=list)
+    modules: dict[RelativePath, str] = Field(default_factory=dict)
+    imports: dict[RelativePath, list[str]] = Field(default_factory=dict)
+    calls: dict[str, list[str]] = Field(default_factory=dict)
+    external_packages: list[str] = Field(default_factory=list)
+    resources: list[FileDigest] = Field(default_factory=list)
+    selected_targets: list[str] = Field(default_factory=list)
+    retained_python: list[str] = Field(default_factory=list)
 
 
 class SemanticContract(Contract):
@@ -132,6 +146,10 @@ class LanguageRecommendationReport(Contract):
     job_id: Identifier
     recommendations: dict[Identifier, list[Identifier]]
     rationale: dict[Identifier, str]
+    policy_version: str | None = None
+    excluded: dict[str, dict[str, str]] = Field(default_factory=dict)
+    unverified: dict[str, list[str]] = Field(default_factory=dict)
+    overrides: dict[str, str] = Field(default_factory=dict)
 
 
 class CoverageResult(Contract):
@@ -140,12 +158,37 @@ class CoverageResult(Contract):
     missing: list[Identifier]
 
 
+class BuildProvenance(Contract):
+    source: FileDigest
+    target: Identifier
+    target_language: Literal["Rust"]
+    model: Identifier
+    prompt_version: Identifier
+    fixture: StrictBool
+    module_name: Identifier
+    generated_source: FileDigest
+    template_sha256: SHA256
+    lockfile: FileDigest
+    semantic_contract_sha256: SHA256
+    toolchain: dict[str, str]
+    build_options: list[str]
+
+
 class CandidateArtifact(Contract):
     candidate_id: Identifier
     candidate_manifest: SourceSnapshot
     wrapper: FileDigest
     build: FileDigest
     binary: FileDigest
+    provenance: BuildProvenance | None = None
+
+    @model_serializer(mode="wrap")
+    def _wire(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        # Stage 1 signed the exact wire object, including the absence of this field.
+        if "provenance" not in self.model_fields_set:
+            data.pop("provenance", None)
+        return data
 
 
 class BuildResult(Contract):
@@ -153,6 +196,8 @@ class BuildResult(Contract):
     exit_code: StrictInt
     artifacts: list[FileDigest]
     diagnostics: list[str]
+    status: Literal["BUILT", "FAILED", "BLOCKED", "CANCELLED"] | None = None
+    provenance: BuildProvenance | None = None
 
 
 class Obligation(Contract):

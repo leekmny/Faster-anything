@@ -1,0 +1,90 @@
+"""Candidate binding. This file is rendered from the trusted backend template."""
+import importlib.util
+import inspect
+import math
+from functools import wraps
+from pathlib import Path
+
+_MODULE = FA_MODULE
+_BINARY = FA_BINARY
+_EXPECTED = FA_SHA256
+_PARAMETERS = FA_PARAMETERS
+
+
+def _valid(value, param):
+    kind = param["kind"]
+    if kind == "int":
+        return type(value) is int and param["minimum"] <= value <= param["maximum"]
+    if kind == "bool":
+        return type(value) is bool
+    if kind == "float":
+        return type(value) is float and math.isfinite(value)
+    if type(value) is not (bytes if kind == "bytes" else list):
+        return False
+    if len(value) < param["min_length"]:
+        return False
+    if param["max_length"] is not None and len(value) > param["max_length"]:
+        return False
+    if kind == "bytes":
+        return True
+    if kind == "list[int]":
+        return all(type(x) is int and param["minimum"] <= x <= param["maximum"] for x in value)
+    return all(type(x) is float and math.isfinite(x) for x in value)
+
+
+def _sha256(path):
+    import hashlib
+
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def bind(original, *, evidence=None, all_fallback=False):
+    path = Path(__file__).resolve().with_name(_BINARY)
+    if evidence is not None and _sha256(path) != _EXPECTED:
+        raise ValueError("candidate binary hash mismatch before import")
+    spec = importlib.util.spec_from_file_location(_MODULE, path)
+    if spec is None or spec.loader is None:
+        raise ImportError("candidate binary is not an extension")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    native = module.invoke
+    signature = inspect.signature(original)
+    names = tuple(p["name"] for p in _PARAMETERS)
+
+    def arguments(args, kwargs):
+        try:
+            bound = signature.bind(*args, **kwargs)
+        except TypeError:
+            return None
+        bound.apply_defaults()
+        values = tuple(bound.arguments[name] for name in names)
+        return values if all(_valid(v, p) for v, p in zip(values, _PARAMETERS)) else None
+
+    if evidence is None:
+        @wraps(original)
+        def timed(*args, **kwargs):
+            values = None if all_fallback else arguments(args, kwargs)
+            if values is None:
+                return original(*args, **kwargs)
+            return native(*values)
+        return timed
+
+    loaded_path = Path(module.__file__).resolve(strict=True)
+    if loaded_path != path:
+        raise ValueError("loaded extension path mismatch")
+    loaded = _sha256(loaded_path)
+    if loaded != _EXPECTED:
+        raise ValueError("loaded candidate binary hash mismatch")
+    evidence.update(loaded_binary_sha256=loaded, target_calls=0, native_calls=0, fallback_calls=0)
+
+    @wraps(original)
+    def precheck(*args, **kwargs):
+        evidence["target_calls"] += 1
+        values = None if all_fallback else arguments(args, kwargs)
+        if values is None:
+            evidence["fallback_calls"] += 1
+            return original(*args, **kwargs)
+        evidence["native_calls"] += 1
+        return native(*values)
+    return precheck

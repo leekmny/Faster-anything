@@ -32,7 +32,7 @@ def _probe(argv: Sequence[str], pattern: str) -> str | None:
     return match.group(0).strip() if match and proc.returncode == 0 else None
 
 
-def inspect_tools() -> tuple[dict[str, str], dict[str, str]]:
+def inspect_tools(*, include_provider: bool = True) -> tuple[dict[str, str], dict[str, str]]:
     version = r"\b\d+\.\d+(?:\.\d+)?\b"
     probes: dict[str, tuple[list[str], str]] = {
         "pip": ([sys.executable, "-m", "pip", "--version"], version),
@@ -47,23 +47,32 @@ def inspect_tools() -> tuple[dict[str, str], dict[str, str]]:
         "ninja": (["ninja", "--version"], version),
         "cl": (["cl", "/?"], r"(?:Microsoft|마이크로소프트)"),
         "MSVC linker": (["link", "/?"], r"(?:Microsoft|마이크로소프트)"),
-        "codex": (["codex", "--version"], version),
-        "codex app-server": (["codex", "app-server", "--help"], r"^Usage:[ \t]+codex app-server\b"),
-        "codex login": (["codex", "login", "status"], r"^Logged in(?=$|[ \t]+(?:using|with)\b)"),
     }
+    if include_provider:
+        probes.update({
+            "codex": (["codex", "--version"], version),
+            "codex app-server": (["codex", "app-server", "--help"], r"^Usage:[ \t]+codex app-server\b"),
+            "codex login": (["codex", "login", "status"], r"^Logged in(?=$|[ \t]+(?:using|with)\b)"),
+        })
     available = {name: _probe(argv, pattern) for name, (argv, pattern) in probes.items()}
     for name in ("PySide6", "nanobind"):
         available[name] = "installed" if importlib.util.find_spec(name) else None
     is_win64 = os.name == "nt" and platform.machine().lower() in {"x86_64", "amd64"}
     py312 = sys.version_info[:2] == (3, 12)
     core_ready = py312 and bool(available["pip"] or available["uv"])
+    rust_host = _probe(["rustc", "-vV"], r"(?<=^host: )[^\s]+") if available["rustc"] else None
+    gnu_linker = None
+    if rust_host == "x86_64-pc-windows-gnu":
+        gnu_linker = _probe(["x86_64-w64-mingw32-gcc", "--version"], version)
+        available["MinGW linker driver"] = gnu_linker
     checks = {
         "Windows x64": is_win64,
         "Core tools": core_ready,
         "UI tools": core_ready and bool(available["PySide6"]),
-        "Codex CLI/auth": all(available[k] for k in ("codex", "codex app-server", "codex login")),
+        "Codex CLI/auth": all(available.get(k) for k in ("codex", "codex app-server", "codex login")),
         "Rust tools (Windows)": is_win64
-        and all(available[k] for k in ("rustc", "cargo", "maturin", "MSVC linker")),
+        and all(available[k] for k in ("rustc", "cargo", "maturin"))
+        and bool(gnu_linker if rust_host == "x86_64-pc-windows-gnu" else available["MSVC linker"]),
         "Go tools (Windows)": is_win64
         and bool(available["go"] and available["gcc"])
         and available["CGO_ENABLED"] == "1",
@@ -82,6 +91,8 @@ def inspect_tools() -> tuple[dict[str, str], dict[str, str]]:
     }
     tools.update({name: value or "unavailable" for name, value in available.items()})
     capabilities = {name: "READY" if ok else "BLOCKED" for name, ok in checks.items()}
+    if not include_provider:
+        capabilities["Codex CLI/auth"] = "NOT_CONFIGURED"
     for name in ("Zig", "Nim", "Mojo", "Julia", "WHOLE_PROJECT"):
         capabilities[name] = "UNSUPPORTED"
     return tools, capabilities
@@ -93,4 +104,4 @@ def display() -> None:
         # MSVC help can return a localized vendor name even in redirected CI logs.
         label = "Microsoft" if name in {"cl", "MSVC linker"} and value != "unavailable" else value
         print(f"{name:24s} {label}")
-    print("Tool availability reflects the current shell. Native builds and timings run in later stages.")
+    print("Tool availability reflects the current shell. Builds are verified per artifact.")
