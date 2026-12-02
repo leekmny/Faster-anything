@@ -79,6 +79,23 @@ def test_profiles_original_golden_entrypoint(folder, name, count):
         assert result["profile"]["amdahl"]["max_speedup"] < 1.05
 
 
+def test_cheap_direct_native_call_is_reported_with_measured_share(tmp_path):
+    (tmp_path / "main.py").write_text(
+        "import zlib\n"
+        "def work():\n"
+        "    return sum(x * x for x in range(100_000)) + zlib.crc32(b'x')\n"
+        "print(work())\n"
+    )
+    profile = analyze(tmp_path, "work")["profile"]
+    evidence = profile["native_io"]
+    crc, = [row for row in evidence if "zlib.crc32" in row["name"]]
+    assert crc["calls"] == crc["project_calls"] == 1
+    assert any("native" in warning.lower() for warning in profile["warnings"])
+    measured_ns = sum(row["self_seconds"] for row in evidence) * 1e9
+    claims_ten_percent = any("at least 10%" in warning for warning in profile["warnings"])
+    assert claims_ten_percent == (measured_ns >= profile["entry_wall_ns"] * 0.10)
+
+
 def test_nested_intervals_do_not_double_count_and_concurrent_work_has_no_bound(tmp_path):
     from fasteranything.profiling import amdahl_bound
 

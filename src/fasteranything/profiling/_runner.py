@@ -195,7 +195,13 @@ def collect(
                 "_blake2.",
             )
         ):
-            native_io.append({"name": name, "calls": nc, "self_seconds": own})
+            project_calls = sum(
+                metrics[1] for caller, metrics in callers.items()
+                if _local_file(caller[0], root) is not None
+            )
+            native_io.append(
+                {"name": name, "calls": nc, "project_calls": project_calls, "self_seconds": own}
+            )
     return {
         "functions": sorted(functions, key=lambda row: (-row["self_seconds"], row["target"])),
         "native_io": sorted(native_io, key=lambda row: (-row["self_seconds"], row["name"])),

@@ -92,6 +92,8 @@ class CProfileAdapter:
             warnings.append(
                 "Native code or I/O accounted for at least 10% of profiled entrypoint wall time."
             )
+        elif any(row.get("project_calls", 0) for row in evidence):
+            warnings.append("Direct project calls to native code or I/O were observed.")
         if fraction is not None and fraction < 0.05:
             warnings.append("The selected intervals occupied less than 5% of this workload.")
         return {
