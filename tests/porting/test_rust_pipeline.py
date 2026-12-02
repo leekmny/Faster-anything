@@ -36,7 +36,7 @@ def test_golden_release_entrypoint_and_timed_dispatch(tmp_path, name, target, it
     )
     if report.get("stage") == "toolchain" and report["status"] == "BLOCKED":
         pytest.skip("Rust build BLOCKED: " + str(report["reasons"]))
-    assert report["status"] == "COMPLETED", report
+    assert report["status"] == "COMPLETED", (report["stage"], report["reasons"])
     assert report["fixture"] and report["outcome"] is None
     assert report["precheck"]["native_calls"] == calls and report["precheck"]["fallback_calls"] == 0
     assert report["worker"]["matched"] and report["worker"]["cases"] == len(items)

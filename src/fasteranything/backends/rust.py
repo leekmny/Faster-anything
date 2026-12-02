@@ -174,11 +174,12 @@ class RustBackend:
             target_dir = self._target_dir(prepared)
             options = [*_BUILD_FLAGS, "--interpreter", tools.paths["python"], "--out", str(wheels)]
             with ExitStack() as scratch:
-                # The bundled MinGW ld cannot open Unicode output paths on some Windows locales.
-                # Only its intermediate object tree needs relocation. Keep published paths portable.
-                if tools.versions.get("target", "").endswith("windows-gnu") and not str(target_dir).isascii():
+                # Both Windows linkers and PyO3 generate intermediate object/import-library paths.
+                # Keep these short and ASCII when the workspace includes non-ASCII components.
+                target = tools.versions.get("target", "")
+                if "-windows-" in target and not str(target_dir).isascii():
                     target_dir = Path(scratch.enter_context(TemporaryDirectory(prefix="fa-rust-target-")))
-                    if not str(target_dir).isascii():
+                    if target.endswith("windows-gnu") and not str(target_dir).isascii():
                         return BuildResult(candidate_id=prepared.candidate_id, status="BLOCKED",
                                            exit_code=-1, artifacts=[], diagnostics=[
                                                "MinGW linker requires an ASCII temporary directory (TMP/TEMP)"
@@ -319,10 +320,11 @@ class RustBackend:
 def _build_failure(candidate_id: str, process: ExecutionResult) -> BuildResult:
     # Expose compiler codes and categories. Raw Cargo output can contain absolute private paths.
     stderr = process.stderr.decode("utf-8", errors="replace")
-    codes = sorted(set(re.findall(r"(?m)^error\[(E[0-9]{4})\]", stderr)))
+    codes = set(re.findall(r"(?m)^error\[(E[0-9]{4})\]", stderr))
+    codes.update(re.findall(r"\b(?:LNK\d{4}|os error \d+|UnicodeEncodeError|UnicodeDecodeError)\b", stderr))
     reason = (f"maturin exited with code {process.returncode}" if process.status == "COMPLETED"
               else f"release process ended with {process.status}")
-    diagnostics = [reason, *codes]
+    diagnostics = [reason, *sorted(codes)]
     status: Literal["FAILED", "BLOCKED", "CANCELLED"] = "FAILED"
     if process.status == "CANCELLED":
         status = "CANCELLED"
