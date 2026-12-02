@@ -1,0 +1,21 @@
+[package]
+name = "fasteranything-candidate"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "fa_native_template"
+crate-type = ["cdylib"]
+
+[dependencies]
+fasteranything-kernel = { path = "kernel" }
+pyo3 = { version = "=0.27.2", features = ["extension-module", "generate-import-lib"] }
+
+[profile.release]
+overflow-checks = true
+strip = "symbols"
+
+[workspace]
+members = ["kernel"]
+resolver = "2"

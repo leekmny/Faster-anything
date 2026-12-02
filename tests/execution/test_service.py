@@ -2,6 +2,7 @@ import socket
 import subprocess
 import sys
 import time
+import venv
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -102,6 +103,49 @@ def test_worker_timing_and_error_and_fresh_process(tmp_path):
         assert first.elapsed_ns >= 0 and second.elapsed_ns >= 0
         assert second.status == "RAISED" and second.exception_type == "ZeroDivisionError"
         assert b"wrapper output" in result.process.stderr
+
+
+def test_worker_uses_registered_venv_without_app_packages(tmp_path):
+    project_env = tmp_path / "project-env"
+    venv.EnvBuilder(with_pip=False).create(project_env)
+    executable = project_env / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    (tmp_path / "selected.py").write_text(
+        "import importlib.util, sys, sysconfig\n"
+        "def observe(value):\n"
+        "    assert importlib.util.find_spec('fasteranything') is None\n"
+        "    assert importlib.util.find_spec('pydantic') is None\n"
+        "    assert sysconfig.get_path('purelib') in sys.path\n"
+        "    assert type(value) is tuple and type(value[0]) is bytes\n"
+        "    return [sys.prefix, value]\n",
+        encoding="utf-8",
+    )
+    value = {"__fa_type__": "tuple", "items": [
+        {"__fa_type__": "bytes", "encoding": "base64", "value": "AP8="},
+        {"__fa_type__": "bigint", "value": "99999999999999999999999"},
+        {"__fa_type__": "float", "value": "-0.0"},
+    ]}
+    result = LocalExecutionService(tmp_path, worker_python=str(executable)).run_worker_batch(
+        WorkerBatchRequest(module_path="selected.py", function="observe", items=[{"args": [value]}])
+    )
+    assert result.status == "COMPLETED", result.process.stderr
+    item, = result.items
+    assert item.status == "RETURNED" and item.value == [str(project_env), value]
+    assert item.elapsed_ns is not None and item.elapsed_ns >= 0
+
+
+def test_installed_client_can_return_its_numeric_array(tmp_path):
+    (tmp_path / "array_client.py").write_text(
+        "from fasteranything.contracts.tagged_codec import NumericArray\n"
+        "def matrix(): return NumericArray('int8', (1, 2), b'\\x01\\x02')\n",
+        encoding="utf-8",
+    )
+    result = LocalExecutionService(tmp_path).run_worker_batch(
+        WorkerBatchRequest(module_path="array_client.py", function="matrix", items=[{}])
+    )
+    assert result.status == "COMPLETED", result.process.stderr
+    assert result.items[0].value == {
+        "__fa_type__": "array", "dtype": "int8", "shape": [1, 2], "data_b64": "AQI=",
+    }
 
 
 @pytest.mark.parametrize("cause", ["CANCELLED", "ERROR", "TIMEOUT"])

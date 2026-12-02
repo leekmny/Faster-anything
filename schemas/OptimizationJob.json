@@ -31,14 +31,120 @@
     "ProjectManifest": {
       "additionalProperties": false,
       "properties": {
+        "absolute_argv_indices": {
+          "items": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": "Absolute Argv Indices",
+          "type": "array"
+        },
+        "argv": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Argv",
+          "type": "array"
+        },
+        "calls": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Calls",
+          "type": "object"
+        },
+        "cwd": {
+          "default": ".",
+          "title": "Cwd",
+          "type": "string"
+        },
         "entrypoint": {
           "title": "Entrypoint",
           "type": "string"
+        },
+        "environment_keys": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Environment Keys",
+          "type": "array"
+        },
+        "external_packages": {
+          "items": {
+            "type": "string"
+          },
+          "title": "External Packages",
+          "type": "array"
+        },
+        "imports": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Imports",
+          "type": "object"
+        },
+        "interpreter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Interpreter"
+        },
+        "modules": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Modules",
+          "type": "object"
         },
         "project_id": {
           "minLength": 1,
           "title": "Project Id",
           "type": "string"
+        },
+        "project_path": {
+          "default": ".",
+          "title": "Project Path",
+          "type": "string"
+        },
+        "representative_inputs": {
+          "items": {
+            "$ref": "#/$defs/FileDigest"
+          },
+          "title": "Representative Inputs",
+          "type": "array"
+        },
+        "resources": {
+          "items": {
+            "$ref": "#/$defs/FileDigest"
+          },
+          "title": "Resources",
+          "type": "array"
+        },
+        "retained_python": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Retained Python",
+          "type": "array"
+        },
+        "selected_targets": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Selected Targets",
+          "type": "array"
         },
         "snapshot": {
           "$ref": "#/$defs/SourceSnapshot"
