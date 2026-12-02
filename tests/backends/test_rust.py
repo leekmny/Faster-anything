@@ -110,6 +110,40 @@ def test_missing_compiler_returns_blocked_without_publishing(tmp_path, monkeypat
         backend.describe_artifact(candidate)
 
 
+@pytest.mark.parametrize(("msvc", "expected"), [(True, "READY"), (False, "BLOCKED")])
+def test_msvc_linker_identity_with_a_shadowing_coreutils_link(tmp_path, monkeypatch, msvc, expected):
+    from fasteranything.backends import _toolchain
+    from fasteranything.contracts.execution_models import ExecutionResult
+
+    compiler_dir = tmp_path / "VC tools"
+    compiler_dir.mkdir()
+    if msvc:
+        (compiler_dir / "link.exe").touch()
+    paths = {"cl.exe": compiler_dir / "cl.exe", "link.exe": tmp_path / "coreutils" / "link.exe"}
+    monkeypatch.setattr(shutil, "which", lambda name: str(paths.get(name, tmp_path / name)))
+    outputs = {
+        "rustc": b"rustc 1.90.0\nhost: x86_64-pc-windows-msvc",
+        "cargo": b"cargo 1.90.0", "maturin": b"maturin 1.10.2",
+        "python": b'["CPython","3.12.10",[".pyd"]]',
+    }
+
+    def run(request):
+        exe = Path(request.argv[0])
+        if exe == compiler_dir / "link.exe":
+            # A version banner can accompany a missing-input diagnostic.
+            return ExecutionResult(status="COMPLETED", returncode=1221, elapsed_ms=1,
+                                   stderr=b"Microsoft (R) Incremental Linker Version 14.44.35221.0\n")
+        output = outputs.get(exe.name, b"link (GNU coreutils) 9.7")
+        return ExecutionResult(status="COMPLETED", returncode=0, stdout=output, elapsed_ms=1)
+
+    execution = LocalExecutionService(tmp_path)
+    monkeypatch.setattr(execution, "run_process", run)
+    tools = _toolchain.probe(tmp_path, execution, "python")
+    assert tools.capability().status == expected
+    if msvc:
+        assert tools.versions["linker"] == "link.exe 14.44.35221.0"
+
+
 def test_cleanup_recovers_a_partial_build_after_supervisor_exit(tmp_path):
     backend, candidate = prepare(tmp_path)
     work = tmp_path / "candidates" / candidate.candidate_id / ".building"

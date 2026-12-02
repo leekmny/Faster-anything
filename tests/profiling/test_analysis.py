@@ -13,6 +13,7 @@ from fasteranything.contracts import IntegrityError, ProjectManifest, SemanticCo
 
 
 GOLDEN = Path(__file__).resolve().parents[2] / "examples" / "golden"
+READY = {"Rust tools (Windows)": "READY", "Go tools (Windows)": "READY"}
 
 
 def test_profiler_matches_files_through_a_temp_directory_alias(tmp_path, monkeypatch):
@@ -28,7 +29,6 @@ def test_profiler_matches_files_through_a_temp_directory_alias(tmp_path, monkeyp
     result = analyze(GOLDEN / "01_floor_div_trap", "sum_half_floor")
     row, = [f for f in result["profile"]["functions"] if f["target"] == "main.py:sum_half_floor"]
     assert row["calls"] == 1 and row["active_ns"] > 0
-READY = {"Rust tools (Windows)": "READY", "Go tools (Windows)": "READY"}
 
 
 def analyze(project, target, **options):

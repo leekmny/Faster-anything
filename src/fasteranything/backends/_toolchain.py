@@ -99,6 +99,11 @@ def probe(workspace: Path, execution: ExecutionService, python: str) -> RustTool
                 tools.versions["rustc_commit"] = commit.group(1)
         elif name == "maturin" and tools.versions[name] != MATURIN_VERSION:
             tools.reasons.append(f"maturin {MATURIN_VERSION} required, found {tools.versions[name]}")
+    _probe_linker(tools, execution)
+    return tools
+
+
+def _probe_linker(tools: RustTools, execution: ExecutionService) -> None:
     target = tools.versions.get("target", "")
     linkers: tuple[str, ...]
     if "windows-msvc" in target:
@@ -107,23 +112,30 @@ def probe(workspace: Path, execution: ExecutionService, python: str) -> RustTool
         linkers = (f"{target.split('-')[0]}-w64-mingw32-gcc", "gcc")
     else:
         linkers = ("cc",)
-    linker = next((name for name in linkers if shutil.which(name)), None)
-    if linker:
-        executable = shutil.which(linker)
-        assert executable
+    found = next(((name, path) for name in linkers if (path := shutil.which(name))), None)
+    if found:
+        linker, executable = found
+        msvc = linker == "link.exe"
+        if msvc and (compiler := shutil.which("cl.exe")):
+            # Git and MSYS also ship an unrelated link.exe. Prefer the compiler's sibling.
+            sibling = Path(compiler).with_name("link.exe")
+            if sibling.is_file():
+                executable = str(sibling)
+                tools.env["PATH"] = str(sibling.parent) + os.pathsep + os.environ.get("PATH", "")
         info = execution.run_process(ExecutionRequest(
-            argv=[executable, "/?" if linker == "link.exe" else "--version"],
+            argv=[executable, "-v" if msvc else "--version"],
             env=tools.env, timeout_ms=10_000, output_limit_bytes=8192,
         ))
-        version = re.search(rb"\b\d+\.\d+(?:\.\d+){0,3}", info.stdout + info.stderr)
-        if info.status == "COMPLETED" and info.returncode == 0 and version:
-            tools.versions["linker"] = f"{linker} {version.group().decode('ascii')}"
+        # MSVC prints its version banner even when a probe with no inputs exits nonzero.
+        pattern = rb"Microsoft[^\r\n\d]*" if msvc else rb"\b"
+        version = re.search(pattern + rb"(\d+\.\d+(?:\.\d+){0,3})", info.stdout + b"\n" + info.stderr)
+        if info.status == "COMPLETED" and (msvc or info.returncode == 0) and version:
+            tools.versions["linker"] = f"{linker} {version[1].decode('ascii')}"
         else:
-            tools.reasons.append(f"could not identify native linker {linker}")
+            tools.reasons.append(f"could not identify native linker {linker} ({info.status}, exit {info.returncode})")
     elif target:
         tools.reasons.append(f"native linker unavailable for {target}")
     if "windows-gnu" in target and not any(
         shutil.which(name) for name in (f"{target.split('-')[0]}-w64-mingw32-dlltool", "dlltool")
     ):
         tools.reasons.append("MinGW dlltool unavailable")
-    return tools
