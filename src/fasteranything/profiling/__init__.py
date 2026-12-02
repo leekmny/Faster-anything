@@ -38,7 +38,9 @@ def analyze_project(
         raise ValueError("project_path must be a directory")
     command = command_for(settings, root)
     with tempfile.TemporaryDirectory(prefix="fa-profile-") as temporary:
-        control = Path(temporary)
+        # The child executes in a resolved cwd. Windows TEMP may use a short
+        # name or junction, so bind profiler filenames to that same physical tree.
+        control = Path(temporary).resolve(strict=True)
         staged = control / "workspace" / root.name
         if staged.is_relative_to(root):
             raise ValueError("temporary profile workspace must be outside the project")

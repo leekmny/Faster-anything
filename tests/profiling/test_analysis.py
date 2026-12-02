@@ -2,7 +2,9 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,21 @@ from fasteranything.contracts import IntegrityError, ProjectManifest, SemanticCo
 
 
 GOLDEN = Path(__file__).resolve().parents[2] / "examples" / "golden"
+
+
+def test_profiler_matches_files_through_a_temp_directory_alias(tmp_path, monkeypatch):
+    physical = tmp_path / "physical"
+    alias = tmp_path / "alias"
+    physical.mkdir()
+    if os.name == "nt":
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(alias), str(physical)],
+                       check=True, capture_output=True)
+    else:
+        alias.symlink_to(physical, target_is_directory=True)
+    monkeypatch.setattr(tempfile, "tempdir", str(alias))
+    result = analyze(GOLDEN / "01_floor_div_trap", "sum_half_floor")
+    row, = [f for f in result["profile"]["functions"] if f["target"] == "main.py:sum_half_floor"]
+    assert row["calls"] == 1 and row["active_ns"] > 0
 READY = {"Rust tools (Windows)": "READY", "Go tools (Windows)": "READY"}
 
 
