@@ -5,6 +5,10 @@ from .analysis import PythonSemanticAnalyzer
 from .artifact_validator import ArtifactValidator
 from .wrapper_analyzer import WrapperAnalyzer
 from .integration import StaticAnalysisPipeline
+from .utils import (
+    utf8_offset_to_position, position_to_utf8_offset, Position,
+    compute_evidence_id, calculate_coverage, CoverageDimension,
+)
 
 __all__ = [
     "StaticAnalysisEngine",
@@ -15,4 +19,10 @@ __all__ = [
     "ArtifactValidator",
     "WrapperAnalyzer",
     "StaticAnalysisPipeline",
+    "utf8_offset_to_position",
+    "position_to_utf8_offset",
+    "Position",
+    "compute_evidence_id",
+    "calculate_coverage",
+    "CoverageDimension",
 ]

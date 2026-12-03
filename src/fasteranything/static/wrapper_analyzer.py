@@ -105,24 +105,28 @@ class WrapperAnalyzer:
         """
         Detect if wrapper implements all-fallback mode.
 
-        Signs of all-fallback:
-        - Very short function body
-        - No native calls, just delegation
-        - Increments fallback counter
+        Real all-fallback: NO native module/symbol calls for ANY input path.
+        NOT all-fallback: thin wrapper with native call OR guard wrapper delegating only out-of-range.
         """
-        # Check function body length
-        if len(func.body) <= 2:
-            # Possibly just delegation
-            return True
+        # Detect actual native calls (not just fallback counter increments)
+        has_native_call = False
+        fallback_counter_increments = 0
 
-        # Check for fallback counter increment pattern
         for node in ast.walk(func):
-            if isinstance(node, ast.AugAssign):
+            # Look for _native module calls
+            if isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Attribute):
+                    if isinstance(node.func.value, ast.Name):
+                        if "_native" in node.func.value.id:
+                            has_native_call = True
+            # Count fallback counter logic (guard pattern, not all_fallback)
+            elif isinstance(node, ast.AugAssign):
                 if isinstance(node.target, ast.Attribute):
                     if "fallback" in node.target.attr:
-                        return True
+                        fallback_counter_increments += 1
 
-        return False
+        # all_fallback = NO native calls found anywhere
+        return not has_native_call
 
     @staticmethod
     def _check_native_call_tracking(func: ast.FunctionDef) -> bool:

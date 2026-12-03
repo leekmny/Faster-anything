@@ -151,7 +151,7 @@ class StaticAnalysisEngine:
         """Return engine capabilities."""
         return {
             "protocol_version": "0.1.0",
-            "engine_version": "1.2.0",
+            "engine_version": "2.0.0",
             "supported_languages": self.parser_registry.list_languages(),
             "parser_capabilities": {
                 lang: str(parser.capability)

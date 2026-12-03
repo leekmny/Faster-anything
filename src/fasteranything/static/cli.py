@@ -3,11 +3,12 @@
 Usage: python -m fasteranything.static --request request.json --response response.json
        [--workspace DIR]
 
-Exit codes:
-- 0: Valid protocol response recorded
+Exit codes (protocol 0.1.0):
+- 0: Valid protocol response recorded (PASS/FAIL/INDETERMINATE/UNSUPPORTED/ERROR)
 - 1: Internal crash or response write failure
-- 2: CLI args, JSON schema, model error
+- 2: CLI args, JSON schema, model validation error
 - 3: Hash integrity violation (file digest, request digest, path escape)
+- 4: Cancelled or timeout; response incomplete
 """
 
 import argparse
@@ -59,7 +60,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         verify_request_files(workspace, request)
 
         pipeline = StaticAnalysisPipeline(workspace)
-        result = pipeline.run(static_input)
+        result = pipeline.run(static_input, request.optimization_mode)
 
         context = request.model_dump(mode="json")
         response_data = {
